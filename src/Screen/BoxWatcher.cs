@@ -1,0 +1,117 @@
+using System;
+using System.Drawing;
+using System.Threading;
+
+namespace RelativePlus.Screen
+{
+    /// <summary>What one look at the box found.</summary>
+    internal struct BoxReading
+    {
+        /// <summary>False on ticks where the title was not scored.</summary>
+        public bool TitleChecked;
+        public double TitleScore;
+        public bool BadgeFound;
+
+        /// <summary>Centre of the self-row badge, in pixels from the top of the box.</summary>
+        public double BadgeCentreY;
+    }
+
+    /// <summary>
+    /// Watches the box off the UI thread: one small grab per tick covers both the title and
+    /// the badge strip, into a buffer reused while the box stays put. The badge is read
+    /// every tick (10 Hz) and the title every other tick.
+    /// </summary>
+    internal sealed class BoxWatcher : IDisposable
+    {
+        private const int TickMs = 100;
+
+        /// <summary>Raised on the watcher thread after each look.</summary>
+        public event Action<BoxReading> Reading;
+
+        private readonly object _lock = new object();
+        private readonly AutoResetEvent _wake = new AutoResetEvent(false);
+        private readonly Thread _thread;
+        private volatile bool _stop;
+
+        private Rectangle _box;
+        private TitleTemplate _title;
+        private bool _paused = true;
+        private Frame _frame, _titleFrame;
+        private int _tick;
+
+        public BoxWatcher()
+        {
+            _thread = new Thread(Run) { IsBackground = true, Name = "BoxWatcher", Priority = ThreadPriority.BelowNormal };
+            _thread.Start();
+        }
+
+        /// <summary>Box in screen pixels, its title, and whether to pause (aligning, editing).</summary>
+        public void Set(Rectangle box, TitleTemplate title, bool paused)
+        {
+            lock (_lock) { _box = box; _title = title; _paused = paused; }
+        }
+
+        private void Run()
+        {
+            while (!_stop)
+            {
+                try { Look(); } catch (Exception) { }
+                _wake.WaitOne(TickMs);
+            }
+        }
+
+        private void Look()
+        {
+            Rectangle box; TitleTemplate title; bool paused;
+            lock (_lock) { box = _box; title = _title; paused = _paused; }
+            if (paused || box.Width <= 0 || box.Height <= 0) return;
+
+            int span = Math.Max(20, box.Width / 6);
+            var strip = new Rectangle(box.X, box.Y, span, box.Height);
+            Rectangle area = strip;
+            Rectangle titleRect = title == null ? Rectangle.Empty : new Rectangle(title.X - 1, title.Y - 1, title.W + 2, title.H + 2);
+            // The title normally sits inside the box's top-left, so one grab covers both.
+            bool together = title != null && Rectangle.Inflate(box, 50, 50).Contains(titleRect);
+            if (together) area = Rectangle.Union(strip, titleRect);
+
+            _frame = Reuse(_frame, area);
+            if (!_frame.Recapture()) return;
+
+            var r = new BoxReading();
+            double centre; int height;
+            if (RowGrid.LocateBadge(_frame, box.X - area.X, box.Y - area.Y, span, box.Height, out centre, out height))
+            {
+                r.BadgeFound = true;
+                r.BadgeCentreY = centre;
+            }
+
+            if (title != null && (_tick++ & 1) == 0)
+            {
+                Frame tf = _frame;
+                if (!together)
+                {
+                    _titleFrame = Reuse(_titleFrame, titleRect);
+                    tf = _titleFrame.Recapture() ? _titleFrame : null;
+                }
+                r.TitleChecked = true;
+                r.TitleScore = title.Match(tf);
+            }
+
+            var h = Reading;
+            if (h != null) h(r);
+        }
+
+        private static Frame Reuse(Frame f, Rectangle r)
+        {
+            return f != null && f.OriginX == r.X && f.OriginY == r.Y && f.Width == r.Width && f.Height == r.Height
+                ? f : new Frame(r.Width, r.Height, r.X, r.Y);
+        }
+
+        public void Dispose()
+        {
+            _stop = true;
+            _wake.Set();
+            _thread.Join(500);
+        }
+    }
+}
