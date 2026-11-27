@@ -24,6 +24,10 @@ namespace RelativePlus.Telemetry
         public bool LaneLearned;
         public bool ServiceLearned;
         public bool Caution;
+
+        /// <summary>Rejoin points for whole steps of total pit-lane time (drive plus stop); value is the time label in seconds.</summary>
+        public List<KeyValuePair<float, int>> Steps = new List<KeyValuePair<float, int>>();
+        public float EstimatedPitTime;
     }
 
     /// <summary>
@@ -195,6 +199,22 @@ namespace RelativePlus.Telemetry
             }
 
             data.Prediction = RejoinPredictor.Predict(data.Cars, curve, data.TimeLost);
+
+            // Each step is placed by the same rule as the estimate, just with a different stop length.
+            bool spawned = data.PlayerOnPitRoad && !_selfEnteredFromTrack;
+            float estTotal = transit + (spawned ? 0f : data.ServiceTime);
+            data.EstimatedPitTime = estTotal;
+            if (data.Prediction.Valid)
+            {
+                MapCar self = data.Cars.Find(c => c.IsSelf);
+                int first = Math.Max((int)Math.Ceiling(transit / 10f), (int)Math.Floor((estTotal - 20f) / 10f)) * 10;
+                for (int k = 0; k < 6; k++)
+                {
+                    int total = first + 10 * k;
+                    float lost = data.TimeLost + (total - estTotal);
+                    data.Steps.Add(new KeyValuePair<float, int>(curve.PctAt(self.Est - lost), total));
+                }
+            }
         }
 
         private EstCurve Curve(DriverEntry drv)

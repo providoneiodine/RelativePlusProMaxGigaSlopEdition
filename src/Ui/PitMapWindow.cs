@@ -168,6 +168,8 @@ namespace RelativePlus.Ui
                 Valid = true, RingPct = 0.62f, ClassPosition = 9,
                 AheadNumber = "11", AheadGap = 1.4f, BehindNumber = "12", BehindGap = 2.1f
             };
+            float[] stepPcts = { 0.55f, 0.6f, 0.66f, 0.72f, 0.78f, 0.84f };
+            for (int k = 0; k < stepPcts.Length; k++) d.Steps.Add(new KeyValuePair<float, int>(stepPcts[k], 40 + 10 * k));
             d.LaneLearned = true; d.ServiceLearned = true;
             return d;
         }
@@ -188,7 +190,9 @@ namespace RelativePlus.Ui
             private static readonly Pen Black = Freeze(new Pen(Brushes.Black, 1.2));
             private static readonly Pen SelfPen = Freeze(new Pen(Brushes.White, 2));
             private static readonly Pen EditPen = Freeze(new Pen(new SolidColorBrush(Color.FromRgb(250, 200, 60)), 2));
-            private static readonly Brush PitMark = Freeze(new SolidColorBrush(Color.FromRgb(250, 200, 60)));
+            private static readonly Pen StepPen = Freeze(new Pen(new SolidColorBrush(Color.FromRgb(255, 70, 60)), 2));
+            private static readonly Pen StepHalo = Freeze(new Pen(new SolidColorBrush(Color.FromArgb(220, 0, 0, 0)), 4.5));
+            private static readonly Brush PitMark =Freeze(new SolidColorBrush(Color.FromRgb(250, 200, 60)));
             private static readonly Typeface Face = new Typeface(UiFont.Family, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
             private Rect _area;
@@ -232,11 +236,22 @@ namespace RelativePlus.Ui
 
                 if (d.Prediction != null && d.Prediction.Valid)
                 {
-                    Point ring = Place(mode, d.Prediction.RingPct);
+                    // Stepped pit times: hollow rings, each labelled with its total pit time.
+                    double dpiSteps = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+                    foreach (var step in d.Steps)
+                    {
+                        Point sp = Place(mode, step.Key);
+                        dc.DrawEllipse(null, StepHalo, sp, r * 1.9, r * 1.9);
+                        dc.DrawEllipse(null, StepPen, sp, r * 1.9, r * 1.9);
+                        var ft = new FormattedText(step.Value.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
+                                                   FlowDirection.LeftToRight, Face, 11, Brushes.White, dpiSteps);
+                        DrawHaloText(dc, ft, new Point(sp.X - ft.Width / 2, sp.Y - r * 1.9 - ft.Height - 1), Brushes.White);
+                    }
+
+                    // Our estimate stays a solid dot in the ring colour, drawn last so it sits on top.
                     byte alpha = d.Caution ? (byte)110 : (byte)255;
-                    var ringPen = new Pen(new SolidColorBrush(Color.FromArgb(alpha, RingColor.R, RingColor.G, RingColor.B)), 3.5);
-                    dc.DrawEllipse(null, new Pen(Brushes.Black, 7), ring, r * 2.6, r * 2.6);
-                    dc.DrawEllipse(null, ringPen, ring, r * 2.6, r * 2.6);
+                    var dot = new SolidColorBrush(Color.FromArgb(alpha, RingColor.R, RingColor.G, RingColor.B));
+                    dc.DrawEllipse(dot, new Pen(Brushes.Black, 2), Place(mode, d.Prediction.RingPct), r * 1.7, r * 1.7);
                 }
 
                 DrawLabel(dc, d, pad);
