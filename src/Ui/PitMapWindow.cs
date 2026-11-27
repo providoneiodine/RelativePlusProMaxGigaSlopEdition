@@ -208,7 +208,8 @@ namespace RelativePlus.Ui
                 if (d == null) return;
 
                 const double pad = 14, labelH = 34;
-                _area = new Rect(pad, pad + labelH, Math.Max(1, ActualWidth - 2 * pad), Math.Max(1, ActualHeight - 2 * pad - labelH));
+                // Text sits below the map; the 14px at the top leaves room for step-ring labels above the rings.
+                _area = new Rect(pad, pad + 14, Math.Max(1, ActualWidth - 2 * pad), Math.Max(1, ActualHeight - 2 * pad - labelH - 14));
                 _shape = Mode == "track" ? d.Shape : null;
                 string mode = Mode == "line" ? "line" : (_shape != null ? "track" : "circle");
 
@@ -254,7 +255,7 @@ namespace RelativePlus.Ui
                     dc.DrawEllipse(dot, new Pen(Brushes.Black, 2), Place(mode, d.Prediction.RingPct), r * 1.7, r * 1.7);
                 }
 
-                DrawLabel(dc, d, pad);
+                DrawLabel(dc, d, pad, labelH);
             }
 
             private void DrawTrack(DrawingContext dc, string mode)
@@ -316,7 +317,7 @@ namespace RelativePlus.Ui
                 return new Point(ox + rad + Math.Cos(a) * rad, oy + rad + Math.Sin(a) * rad);
             }
 
-            private void DrawLabel(DrawingContext dc, PitMapData d, double pad)
+            private void DrawLabel(DrawingContext dc, PitMapData d, double pad, double labelH)
             {
                 var p = d.Prediction;
                 string line1 = p != null && p.Valid ? "P" + p.ClassPosition : "--";
@@ -334,9 +335,9 @@ namespace RelativePlus.Ui
 
                 double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
                 DrawHaloText(dc, new FormattedText(line1, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 14,
-                                                   new SolidColorBrush(RingColor), dpi), new Point(pad, pad - 4), new SolidColorBrush(RingColor));
+                                                   new SolidColorBrush(RingColor), dpi), new Point(pad, ActualHeight - pad - labelH + 4), new SolidColorBrush(RingColor));
                 DrawHaloText(dc, new FormattedText(line2, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 11,
-                                                   Brushes.Gainsboro, dpi), new Point(pad, pad + 14), Brushes.Gainsboro);
+                                                   Brushes.Gainsboro, dpi), new Point(pad, ActualHeight - pad - labelH + 22), Brushes.Gainsboro);
             }
 
             /// <summary>Text with a dark outline, so it stays readable over the track with no panel behind it.</summary>
