@@ -244,7 +244,7 @@ namespace RelativePlus.Ui
                         Point sp = Place(mode, step.Key);
                         dc.DrawEllipse(null, StepHalo, sp, r * 1.9, r * 1.9);
                         dc.DrawEllipse(null, StepPen, sp, r * 1.9, r * 1.9);
-                        var ft = new FormattedText(step.Value.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
+                        var ft = new FormattedText(Secs(step.Value, false), CultureInfo.InvariantCulture,
                                                    FlowDirection.LeftToRight, Face, 11, Brushes.White, dpiSteps);
                         DrawHaloText(dc, ft, new Point(sp.X - ft.Width / 2, sp.Y - r * 1.9 - ft.Height - 1), Brushes.White);
                     }
@@ -317,6 +317,16 @@ namespace RelativePlus.Ui
                 return new Point(ox + rad + Math.Cos(a) * rad, oy + rad + Math.Sin(a) * rad);
             }
 
+            /// <summary>Seconds as "45" / "45.3" under a minute, "1:05" / "1:05.3" from a minute up.</summary>
+            private static string Secs(double s, bool tenths)
+            {
+                string fmt = tenths ? "00.0" : "00";
+                if (s < 60) return s.ToString(tenths ? "0.0" : "0", CultureInfo.InvariantCulture);
+                if (tenths) s = Math.Round(s, 1); else s = Math.Round(s);
+                int m = (int)(s / 60);
+                return m.ToString(CultureInfo.InvariantCulture) + ":" + (s - m * 60).ToString(fmt, CultureInfo.InvariantCulture);
+            }
+
             private void DrawLabel(DrawingContext dc, PitMapData d, double pad, double labelH)
             {
                 var p = d.Prediction;
@@ -328,8 +338,8 @@ namespace RelativePlus.Ui
                 }
 
                 // A tilde marks figures still on defaults rather than learned.
-                string line2 = "loss " + (d.LaneLearned ? "" : "~") + d.TimeLost.ToString("0.0", CultureInfo.InvariantCulture) +
-                               "s   stop " + (d.ServiceLearned ? "" : "~") + d.ServiceTime.ToString("0.0", CultureInfo.InvariantCulture) + "s";
+                string line2 = "loss " + (d.LaneLearned ? "" : "~") + Secs(d.TimeLost, true) + (d.TimeLost < 60 ? "s" : "") +
+                               "   stop " + (d.ServiceLearned ? "" : "~") + Secs(d.ServiceTime, true) + (d.ServiceTime < 60 ? "s" : "");
                 if (d.Caution) line2 += "   caution";
                 else if (Mode == "track" && d.Shape == null) line2 += d.RecordingShape ? "   recording track" : "   track after 1 clean lap";
 
