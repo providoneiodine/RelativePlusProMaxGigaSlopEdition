@@ -14,6 +14,9 @@ namespace RelativePlus.Screen
 
         /// <summary>Centre of the self-row badge, in pixels from the top of the box.</summary>
         public double BadgeCentreY;
+
+        /// <summary>Fresh grab of the name strip left of the LAST cell, box-top aligned; null on other ticks.</summary>
+        public Frame NameStrip;
     }
 
     /// <summary>
@@ -39,6 +42,12 @@ namespace RelativePlus.Screen
         private Frame _frame, _titleFrame;
         private int _tick;
 
+        /// <summary>Name strip, box-relative; width 0 turns the probe off.</summary>
+        private int _probeX, _probeW;
+
+        /// <summary>Names only change when the order does, so twice a second is plenty.</summary>
+        private const int ProbeEveryTicks = 5;
+
         public BoxWatcher()
         {
             _thread = new Thread(Run) { IsBackground = true, Name = "BoxWatcher", Priority = ThreadPriority.BelowNormal };
@@ -49,6 +58,12 @@ namespace RelativePlus.Screen
         public void Set(Rectangle box, TitleTemplate title, bool paused)
         {
             lock (_lock) { _box = box; _title = title; _paused = paused; }
+        }
+
+        /// <summary>Where the name strip sits, in pixels from the box's left edge; w 0 stops it.</summary>
+        public void SetNameProbe(int x, int w)
+        {
+            lock (_lock) { _probeX = x; _probeW = w; }
         }
 
         private void Run()
@@ -62,8 +77,8 @@ namespace RelativePlus.Screen
 
         private void Look()
         {
-            Rectangle box; TitleTemplate title; bool paused;
-            lock (_lock) { box = _box; title = _title; paused = _paused; }
+            Rectangle box; TitleTemplate title; bool paused; int probeX, probeW;
+            lock (_lock) { box = _box; title = _title; paused = _paused; probeX = _probeX; probeW = _probeW; }
             if (paused || box.Width <= 0 || box.Height <= 0) return;
 
             int span = Math.Max(20, box.Width / 6);
@@ -85,7 +100,12 @@ namespace RelativePlus.Screen
                 r.BadgeCentreY = centre;
             }
 
-            if (title != null && (_tick++ & 1) == 0)
+            // A new frame each time, since the UI thread keeps it until the next one.
+            int tick = _tick++;
+            if (probeW > 0 && tick % ProbeEveryTicks == 0)
+                r.NameStrip = Frame.Grab(box.X + probeX, box.Y, probeW, box.Height);
+
+            if (title != null && (tick & 1) == 0)
             {
                 Frame tf = _frame;
                 if (!together)

@@ -128,6 +128,10 @@ namespace RelativePlus.Ui
         /// <summary>Where the highlight actually is, or null when it is off screen.</summary>
         private double? _selfRowScreenY;
 
+        /// <summary>Latest grab of the sim's name column just left of LAST; null until the first.</summary>
+        private RelativePlus.Screen.Frame _nameStrip;
+        private readonly Dictionary<int, SolidColorBrush> _backingBrushes = new Dictionary<int, SolidColorBrush>();
+
         /// <summary>The Relative title captured at alignment; null draws regardless.</summary>
         private TitleTemplate _title;
 
@@ -217,6 +221,8 @@ namespace RelativePlus.Ui
             if (_watcher == null) return;
             _watcher.Set(new System.Drawing.Rectangle((int)Left, (int)Top, (int)ActualWidth, (int)BoxHeight),
                          _title, _aligning);
+            int probeX = (int)Math.Round(_metrics.LastX) - NameCollision.StripGap - NameCollision.StripWidth;
+            _watcher.SetNameProbe(probeX, probeX >= 0 && _metrics.LastW > 0 ? NameCollision.StripWidth : 0);
         }
 
         /// <summary>Watcher thread: hands each reading to the UI, dropping it if the last is still queued.</summary>
@@ -230,6 +236,7 @@ namespace RelativePlus.Ui
                 if (_aligning) return;
                 if (r.TitleChecked) PollActiveBox(r.TitleScore >= TitleTemplate.MatchThreshold);
                 PollSelfRow(r);
+                if (r.NameStrip != null) { _nameStrip = r.NameStrip; Render(); }
                 UpdateWatcher();
             }));
         }
@@ -581,6 +588,35 @@ namespace RelativePlus.Ui
             img.Height = size;
             Canvas.SetLeft(img, x + (width - size) / 2.0);
             Canvas.SetTop(img, centreY - size / 2.0);
+        }
+
+        /// <summary>
+        /// Backs the LAST cell in the row's own background colour, only where the sim's name
+        /// runs on under it. The name then reads as clipped at the cell instead of tangled
+        /// with the lap time, and short-name rows stay untouched.
+        /// </summary>
+        private void PlaceLastBacking(RowVisual rv, double y)
+        {
+            int bg = 0;
+            bool show = !string.IsNullOrEmpty(rv.Last.Text) &&
+                        NameCollision.Check(_nameStrip, y, _metrics.RowPitch, out bg);
+            if (!show) { rv.LastBacking.Visibility = Visibility.Collapsed; return; }
+
+            SolidColorBrush brush;
+            if (!_backingBrushes.TryGetValue(bg, out brush))
+            {
+                if (_backingBrushes.Count > 256) _backingBrushes.Clear();
+                brush = new SolidColorBrush(Color.FromRgb((byte)(bg >> 16), (byte)(bg >> 8), (byte)bg));
+                brush.Freeze();
+                _backingBrushes[bg] = brush;
+            }
+            double h = Math.Max(4, _metrics.RowPitch * 0.84);
+            rv.LastBacking.Fill = brush;
+            rv.LastBacking.Width = _metrics.LastW;
+            rv.LastBacking.Height = h;
+            Canvas.SetLeft(rv.LastBacking, _metrics.LastX);
+            Canvas.SetTop(rv.LastBacking, y - h / 2.0);
+            rv.LastBacking.Visibility = Visibility.Visible;
         }
 
         /// <summary>
@@ -1173,6 +1209,9 @@ namespace RelativePlus.Ui
             // size; high-quality downscaling keeps the mark readable in a row.
             RenderOptions.SetBitmapScalingMode(rv.CarIcon, BitmapScalingMode.HighQuality);
 
+            // Added first so it sits under the lap time.
+            rv.LastBacking = new System.Windows.Shapes.Rectangle { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+            _canvas.Children.Add(rv.LastBacking);
             _canvas.Children.Add(rv.Pit);
             _canvas.Children.Add(rv.Last);
             _canvas.Children.Add(rv.Extra);
@@ -1282,6 +1321,7 @@ namespace RelativePlus.Ui
                 PlaceText(rv.Extra, _metrics.ExtraX, y, _metrics.ExtraW);
                 PlaceText(rv.Last, _metrics.LastX, y, _metrics.LastW);
                 PlaceText(rv.Shared, _metrics.IrX, y, _metrics.IrW);
+                PlaceLastBacking(rv, y);
                 if (rv.CarIcon.Visibility == Visibility.Visible)
                     PlaceIcon(rv.CarIcon, _metrics.CarIconX, y, _metrics.CarIconW, _metrics.RowPitch);
                 if (rv.Faster.Visibility == Visibility.Visible)

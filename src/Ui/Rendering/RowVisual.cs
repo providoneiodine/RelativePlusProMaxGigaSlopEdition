@@ -16,6 +16,7 @@ namespace RelativePlus.Ui.Rendering
         public TextBlock Shared;  // race story or predicted iRating change
         public Image CarIcon;
         public Rectangle Faster;  // faster class closing from behind
+        public Rectangle LastBacking;  // under LAST, only where the sim's name runs into it
 
         /// <summary>Collapses every part of the row. Nothing draws a partial row.</summary>
         public void Hide()
@@ -26,6 +27,7 @@ namespace RelativePlus.Ui.Rendering
             Shared.Visibility = Visibility.Collapsed;
             CarIcon.Visibility = Visibility.Collapsed;
             Faster.Visibility = Visibility.Collapsed;
+            if (LastBacking != null) LastBacking.Visibility = Visibility.Collapsed;
         }
     }
 }

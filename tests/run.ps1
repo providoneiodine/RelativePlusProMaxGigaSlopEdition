@@ -7,6 +7,7 @@
 #                    screenshots in tests/fixtures, so it runs without the sim.
 #   ConfigRoundTrip - every setting has to survive save -> load unchanged, which is
 #                    otherwise only noticed when a value silently resets.
+#   NameOverlap    - which rows' names run on under the lap time and get a backing.
 #   LayoutMetrics  - the derived column and row geometry, which otherwise only shows
 #                    up as columns landing wrong over a running sim.
 #   GripCoefficient - the grip model's shape. There is no ground truth to check it
@@ -61,6 +62,23 @@ Invoke-Suite 'BoxAlignment' @(
     (Join-Path $src 'Screen\ScreenCapture.cs'),
     (Join-Path $PSScriptRoot 'Harness.cs'),
     (Join-Path $PSScriptRoot 'BoxAlignment.cs')
+)
+
+# Which rows' names run under the lap time, on synthetic strips and a real screenshot.
+$env:RP_CFG = Join-Path $root 'bin\RelativePlus.cfg'
+Invoke-Suite 'NameOverlap' @(
+    (Join-Path $src 'Screen\Frame.cs'),
+    (Join-Path $src 'Screen\PanelFinder.cs'),
+    (Join-Path $src 'Screen\RowGrid.cs'),
+    (Join-Path $src 'Screen\TitleTemplate.cs'),
+    (Join-Path $src 'Screen\BoxAligner.cs'),
+    (Join-Path $src 'Screen\ScreenCapture.cs'),
+    (Join-Path $src 'Screen\NameCollision.cs'),
+    (Join-Path $src 'Configuration\OverlayConfig.cs'),
+    (Join-Path $src 'Ui\Layout\OverlayMetrics.cs'),
+    (Join-Path $src 'Ui\Layout\LayoutCalculator.cs'),
+    (Join-Path $PSScriptRoot 'Harness.cs'),
+    (Join-Path $PSScriptRoot 'NameOverlap.cs')
 )
 
 Invoke-Suite 'LayoutMetrics' @(
