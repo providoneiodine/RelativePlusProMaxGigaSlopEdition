@@ -24,6 +24,8 @@ An iRacing overlay that adds the information the stock **Relative** black box le
 out. It draws transparent columns straight onto the box's own row grid, so the two read
 as one panel, plus a conditions bar underneath and a pit exit map when you pit.
 
+![RelativePlus over the stock Relative box](docs/demo.png)
+
 ## What it shows
 
 **Per-row columns**
