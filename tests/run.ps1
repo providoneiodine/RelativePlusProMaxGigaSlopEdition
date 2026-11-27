@@ -47,7 +47,9 @@ function Invoke-Suite($name, $sources, [switch]$Wpf) {
 }
 
 # Real screenshots of the box, read by the BoxAlignment suite.
-$env:RP_FIXTURES = Join-Path $PSScriptRoot 'fixtures'
+$fixtures = Join-Path $PSScriptRoot 'fixtures'
+# Local-only screenshots; without them the real-capture section is skipped.
+if (Test-Path $fixtures) { $env:RP_FIXTURES = $fixtures } else { Remove-Item Env:RP_FIXTURES -ErrorAction SilentlyContinue }
 
 Invoke-Suite 'BoxAlignment' @(
     (Join-Path $src 'Screen\Frame.cs'),
