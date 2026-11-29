@@ -78,7 +78,9 @@ namespace RelativePlus.Telemetry
         {
             if (_shape != null || _trackKey.Length == 0) { _lastPct = pct; return; }
 
+            // A repeated telemetry line carries no new motion, so it is skipped rather than aborting.
             double dt = sessionTime - _lastTime;
+            if (dt == 0 && pct == _lastPct) return;
             _lastTime = sessionTime;
             bool crossed = _lastPct > 0.9f && pct >= 0f && pct < 0.1f;
             float prevPct = _lastPct;
@@ -94,7 +96,8 @@ namespace RelativePlus.Telemetry
                 _x = _y = _wx = _wy = 0;
             }
             if (!_recording) return;
-            if (pct < prevPct) { Abort(); return; }   // went backwards: spun or reset
+            // Went backwards: spun or reset. The crossing tick wraps 0.99 to 0.01, so it is exempt.
+            if (!crossed && pct < prevPct - 0.001f) { Abort(); return; }
 
             // VelocityX/Y are in the car's frame (forward, left), so rotate by heading.
             double c = Math.Cos(yaw), s = Math.Sin(yaw);

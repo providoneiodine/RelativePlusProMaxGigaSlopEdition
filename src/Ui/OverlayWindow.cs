@@ -47,7 +47,15 @@ namespace RelativePlus.Ui
         private TextBlock _pitHeader;
         private TextBlock _clockHeader;
         private TextBlock _lastHeader;
-        private readonly InfoBar _infoBar = new InfoBar();
+        private readonly TitleBar _titleBar = new TitleBar();
+        private readonly EventStrip _strip = new EventStrip();
+        private readonly Events.StripEvents _events = new Events.StripEvents();
+
+        /// <summary>
+        /// Extra window height while the pit rejoin panel shows. The window grows down by one
+        /// strip height for it, so it never covers the box footer, and shrinks back after.
+        /// </summary>
+        private double _pitExtra;
 
         /// <summary>
         /// Where every element sits, from the config and the current box size.
@@ -124,6 +132,13 @@ namespace RelativePlus.Ui
 
         private BoxWatcher _watcher;
         private volatile bool _readingQueued;
+        private volatile bool _snapQueued;
+
+        /// <summary>When a title check last landed; a stale one hides the overlay rather than leaving it up.</summary>
+        private DateTime _lastTitleCheck = DateTime.MinValue;
+
+        /// <summary>True while the overlay is drawing over the box (or editing/debugging), for the pit map to follow.</summary>
+        public static volatile bool RelativeDrawn;
 
         /// <summary>Where the highlight actually is, or null when it is off screen.</summary>
         private double? _selfRowScreenY;
@@ -234,7 +249,7 @@ namespace RelativePlus.Ui
             {
                 _readingQueued = false;
                 if (_aligning) return;
-                if (r.TitleChecked) PollActiveBox(r.TitleScore >= TitleTemplate.MatchThreshold);
+                if (r.TitleChecked) { _lastTitleCheck = DateTime.UtcNow; PollActiveBox(r.TitleScore >= TitleTemplate.MatchThreshold); }
                 PollSelfRow(r);
                 if (r.NameStrip != null) { _nameStrip = r.NameStrip; Render(); }
                 UpdateWatcher();
@@ -266,7 +281,8 @@ namespace RelativePlus.Ui
             _lastHeader.Foreground = RowPalette.HeaderGrey;
             _canvas.Children.Add(_lastHeader);
 
-            _canvas.Children.Add(_infoBar.Root);
+            _canvas.Children.Add(_titleBar.Root);
+            _canvas.Children.Add(_strip.Root);
 
             // Outlines the title captured for recognising the box.
             _stripFrame.BorderThickness = new Thickness(1);
@@ -422,7 +438,7 @@ namespace RelativePlus.Ui
         {
             // The frame spans the whole black box, so it needs room for one.
             double minW = 240;
-            double minH = 120 + (_cfg.ShowInfoBar ? _cfg.InfoBarHeight : 0);
+            double minH = 120 + (_cfg.ShowInfoBar ? _cfg.InfoBarHeight : 0) + _pitExtra;
 
             if (dx < 0) { double w = Width - hChange; if (w >= minW) { Left += hChange; Width = w; } }
             else { Width = Math.Max(minW, Width + hChange); }
@@ -441,7 +457,7 @@ namespace RelativePlus.Ui
         {
             get
             {
-                double extra = _cfg.ShowInfoBar ? _cfg.InfoBarHeight : 0;
+                double extra = (_cfg.ShowInfoBar ? _cfg.InfoBarHeight : 0) + _pitExtra;
                 return Math.Max(1, ActualHeight - extra);
             }
         }
@@ -529,26 +545,37 @@ namespace RelativePlus.Ui
                 Canvas.SetTop(t, RowBandTop);
             }
 
-            // Conditions bar sits directly under the box. Size and position only:
-            // whether it draws at all depends on the box being detected, which Render
-            // decides. Setting visibility here too would flick it back on with every
-            // recomputed layout.
+            // Title row and event strip. Size and position only: whether they draw at all
+            // depends on the box being detected, which Render decides. Setting visibility
+            // here too would flick them back on with every recomputed layout.
             if (_cfg.ShowInfoBar)
             {
-                var fe = (FrameworkElement)_infoBar.Root;
-                fe.Width = Math.Max(0, ActualWidth);
-                fe.Height = _cfg.InfoBarHeight;
-                Canvas.SetLeft(_infoBar.Root, 0);
-                Canvas.SetTop(_infoBar.Root, BoxHeight);
-                _infoBar.SetFontSize(Math.Max(9, _cfg.FontSize - 1));
-                _infoBar.SetGripVisible(_cfg.ShowGrip);
-                _infoBar.SetTyreLifeVisible(_cfg.ShowTyreLife);
-                _infoBar.SetFuelVisible(_cfg.ShowFuel);
-                _infoBar.SetIncidentsVisible(_cfg.ShowIncidents);
+                double titleCy, titleRight;
+                // A title template that swallowed scenery (too tall or wide) would push the row out of view.
+                if (_title != null && _title.H <= Math.Max(28, BoxHeight * 0.14) && _title.W <= ActualWidth * 0.5)
+                {
+                    titleCy = _title.Y - Top + _title.H / 2.0;
+                    titleRight = _title.X - Left + _title.W;
+                }
+                else
+                {
+                    // Not aligned yet: the title sits in the top tenth, the word in the first sixth.
+                    titleCy = BoxHeight * MinTitleFrac * 0.55;
+                    titleRight = ActualWidth * 0.17;
+                }
+                // Clear of the collapse icon at the far right of the title row.
+                double rightEdge = ActualWidth - (ActualWidth * 0.065 + 8);
+                _titleBar.Layout(titleRight + 14, rightEdge, titleCy, _cfg.FontSize);
+                _titleBar.SetVisible(_cfg.ShowFuel, _cfg.ShowGrip, _cfg.ShowTyreLife);
+
+                // The pit panel is twice the strip's height, in the room the window grows for it.
+                _strip.Layout(ActualWidth, BoxHeight, _cfg.InfoBarHeight,
+                              BoxHeight, _cfg.InfoBarHeight * 2, Math.Max(9, _cfg.FontSize - 1));
             }
             else
             {
-                _infoBar.Root.Visibility = Visibility.Collapsed;
+                _titleBar.Root.Visibility = Visibility.Collapsed;
+                _strip.Hide();
             }
 
             // Corner grips
@@ -726,6 +753,11 @@ namespace RelativePlus.Ui
             UpdateHint();
             UpdateTray();
 
+            // Catches a stale title check when nothing else triggers a draw, e.g. telemetry paused.
+            var staleCheck = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+            staleCheck.Tick += delegate { if (RelativeDrawn && !_editMode && !_debugMode && _title != null) Render(); };
+            staleCheck.Start();
+
             // First run: nothing is aligned yet, so go straight to the one click it needs.
             if (!_cfg.HasGeometry)
                 Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(RunAlign));
@@ -869,7 +901,7 @@ namespace RelativePlus.Ui
         {
             Left = r.Left; Top = r.Top;
             Width = r.Width;
-            Height = r.Height + (_cfg.ShowInfoBar ? _cfg.InfoBarHeight : 0);
+            Height = r.Height + (_cfg.ShowInfoBar ? _cfg.InfoBarHeight : 0) + _pitExtra;
 
             var g = r.Grid;
             _cfg.DeriveLayout = true;
@@ -881,6 +913,7 @@ namespace RelativePlus.Ui
             _title = r.Title;
             if (_title != null) { try { _title.Save(TitleTemplate.DefaultPath()); } catch (Exception) { } }
             _relativeOpen = _title != null;
+            _lastTitleCheck = DateTime.UtcNow;
             _titleMisses = 0;
             _relocateNow = false;
             _lastAlign = r;
@@ -1049,6 +1082,11 @@ namespace RelativePlus.Ui
                 {
                     _relocating = false;
                     var r = t.Exception == null ? t.Result : null;
+                    // Relocation follows a moved box, never a resized one: iRacing's collapsed box has the
+                    // same title, and latching onto it lost the full box. A real resize needs a fresh alignment.
+                    if (r != null && (r.Grid == null || r.Grid.Rows < 3 ||
+                                      Math.Abs(r.Width - near.Width) > near.Width * 0.12 ||
+                                      Math.Abs(r.Height - near.Height) > near.Height * 0.15)) r = null;
                     if (r != null && !_editMode && !_aligning && _title == tpl)
                     {
                         ApplyAlignment(r);
@@ -1143,13 +1181,13 @@ namespace RelativePlus.Ui
         private void SyncGeometry()
         {
             _cfg.Left = Left; _cfg.Top = Top;
-            _cfg.Width = Width; _cfg.Height = Height;
+            _cfg.Width = Width; _cfg.Height = Height - _pitExtra;
         }
 
         private void SaveGeometry()
         {
             SyncGeometry();
-            _cfg.Save();
+            _cfg.SaveInBackground();
         }
 
         /// <summary>Monitor layout or resolution changed, so saved positions per view are stale.</summary>
@@ -1168,7 +1206,8 @@ namespace RelativePlus.Ui
             _telemetry.SnapshotReady -= OnSnapshot;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
             if (_watcher != null) { _watcher.Dispose(); _watcher = null; }
-            SaveGeometry();
+            SyncGeometry();
+            _cfg.Save();
 
             // The shell keeps a dead tray entry until something pokes it, so remove it
             // explicitly rather than leaving a ghost icon.
@@ -1182,9 +1221,15 @@ namespace RelativePlus.Ui
         private void OnSnapshot(TelemetrySnapshot snap)
         {
             _latest = snap;
-            Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(delegate
+            // One pending draw at most, below input: a backlog of 60 Hz draws starved the
+            // tray menu, drags and the box watcher's readings.
+            if (_snapQueued) return;
+            _snapQueued = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
             {
-                CheckHudContext(snap);
+                _snapQueued = false;
+                var s = _latest;
+                if (s != null) CheckHudContext(s);
                 Render();
             }));
         }
@@ -1222,13 +1267,39 @@ namespace RelativePlus.Ui
         }
 
         /// <summary>
-        /// Shows or hides the conditions bar. Relayout owns its size and position; this
-        /// gates only whether it draws, so the two never fight.
+        /// Shows or hides the title row figures and the event strip. Relayout owns their size
+        /// and position; this gates only whether they draw, so the two never fight.
         /// </summary>
-        private void ShowInfoBar(bool visible)
+        private void ShowInfoBar(bool visible, TelemetrySnapshot snap)
         {
-            var want = (visible && _cfg.ShowInfoBar) ? Visibility.Visible : Visibility.Collapsed;
-            if (_infoBar.Root.Visibility != want) _infoBar.Root.Visibility = want;
+            bool on = visible && _cfg.ShowInfoBar;
+            var want = on ? Visibility.Visible : Visibility.Collapsed;
+            if (_titleBar.Root.Visibility != want) _titleBar.Root.Visibility = want;
+            if (!on) { _strip.Hide(); SetPitExtra(false); return; }
+
+            _titleBar.Update(snap.Conditions);
+            var input = new Events.StripInputs
+            {
+                Conditions = snap.Conditions,
+                PitShow = snap.PitMap != null && snap.PitMap.ShowPit,
+                Prediction = snap.PitMap != null ? snap.PitMap.Prediction : null,
+                PitGuess = snap.PitMap != null && !(snap.PitMap.LaneLearned && snap.PitMap.ServiceLearned),
+                IncidentsEnabled = _cfg.ShowIncidents,
+                PitHideDelaySec = _cfg.PitMapHideDelay
+            };
+            var frame = _events.Update(input, Environment.TickCount64);
+            SetPitExtra(frame.Pit != null);
+            _strip.Update(frame);
+        }
+
+        /// <summary>Grows the window down for the pit panel, or back; the box itself stays put.</summary>
+        private void SetPitExtra(bool pit)
+        {
+            double want = pit && _cfg.ShowInfoBar ? _cfg.InfoBarHeight : 0;
+            if (Math.Abs(want - _pitExtra) < 0.5) return;
+            double delta = want - _pitExtra;
+            _pitExtra = want;
+            Height = Math.Max(1, Height + delta);
         }
 
         private void HideAllRows()
@@ -1247,14 +1318,16 @@ namespace RelativePlus.Ui
             // Debug draw bypasses all of it, deliberately: it exists to be turned on
             // when nothing is appearing, so it cannot depend on the same checks that
             // are suppressing the draw.
+            // No title check for a second means the watcher has stopped seeing the box, so stop drawing.
+            bool fresh = _title == null || (DateTime.UtcNow - _lastTitleCheck).TotalSeconds < 1.0;
             bool haveBox = _editMode || _debugMode ||
-                           (_selfRowScreenY.HasValue && (_title == null || _relativeOpen));
+                           (_selfRowScreenY.HasValue && (_title == null || (_relativeOpen && fresh)));
+            RelativeDrawn = haveBox;
 
             // The conditions bar belongs to the same panel and comes and goes with it.
             // On its own it reads as a stray strip over the track, with nothing above to
             // say what it belongs to.
-            ShowInfoBar(haveBox);
-            if (haveBox && _cfg.ShowInfoBar) _infoBar.Update(snap.Conditions);
+            ShowInfoBar(haveBox, snap);
 
             // Marked only when debug is doing something edit mode would not already be
             // doing, so the two frames never stack on the same rectangle.

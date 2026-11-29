@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Renders RelativePlus's own layer over reference screenshots. Build: dotnet build tools\preview\Preview.csproj -c Release -o $env:TEMP\rp-preview -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>Preview</AssemblyName>
+    <RootNamespace>RelativePlus</RootNamespace>
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NoWarn>$(NoWarn);WFAC010;CS0649</NoWarn>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\**\*.cs" Exclude="..\..\src\Program.cs" />
+    <Compile Include="Preview.cs" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+  </ItemGroup>
+
+  <!-- Same resource path as RelativePlus.csproj, so UiFont's pack URI resolves. -->
+  <ItemGroup>
+    <Resource Include="..\..\assets\fonts\*.otf" Link="assets\fonts\%(Filename)%(Extension)" />
+    <None Include="..\..\bin\car_manufacturer.png" Link="car_manufacturer.png" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\bin\car_manufacturer.png')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
+  </ItemGroup>
+
+</Project>

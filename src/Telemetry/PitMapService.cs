@@ -24,10 +24,16 @@ namespace RelativePlus.Telemetry
         public bool LaneLearned;
         public bool ServiceLearned;
         public bool Caution;
+        public bool IsRace;                  // position means nothing outside a race
 
         /// <summary>Rejoin points for whole steps of total pit-lane time (drive plus stop); value is the time label in seconds.</summary>
         public List<KeyValuePair<float, int>> Steps = new List<KeyValuePair<float, int>>();
         public float EstimatedPitTime;
+
+        /// <summary>Time lost if we left the box this instant; NaN when it equals TimeLost (no stop left to skip).</summary>
+        public float LeaveNowLost = float.NaN;
+        public int LeaveNowPosition;
+        public float LeaveNowPct;
     }
 
     /// <summary>
@@ -148,7 +154,8 @@ namespace RelativePlus.Telemetry
 
             float pct = sdk.GetFloat("CarIdxLapDistPct", playerIdx, -1f);
             bool replay = sdk.GetBool("IsReplayPlaying");
-            bool clean = !onPit && surface == SurfOnTrack && !replay;
+            // Approaching-pits (2) is still the racing line, and a brief off (0) only bends the trace a little.
+            bool clean = !onPit && !replay && (surface == SurfOnTrack || surface == 2 || surface == 0);
             _outline.Update(pct, sessionTime, sdk.GetFloat("VelocityX"), sdk.GetFloat("VelocityY"),
                             sdk.GetFloat("Yaw"), clean);
 
@@ -199,6 +206,7 @@ namespace RelativePlus.Telemetry
             }
 
             data.Prediction = RejoinPredictor.Predict(data.Cars, curve, data.TimeLost);
+            LeaveNowAndRibbon(sdk, data, curve, laneLoss, transit, toExit, playerIdx, sessionTime);
 
             // Each step is placed by the same rule as the estimate, just with a different stop length.
             bool spawned = data.PlayerOnPitRoad && !_selfEnteredFromTrack;
@@ -214,6 +222,36 @@ namespace RelativePlus.Telemetry
                     float lost = data.TimeLost + (total - estTotal);
                     data.Steps.Add(new KeyValuePair<float, int>(curve.PctAt(self.Est - lost), total));
                 }
+            }
+        }
+
+        /// <summary>The leave-now rejoin while service is still running, plus each car's ribbon gap and time to the exit.</summary>
+        private void LeaveNowAndRibbon(IrSdk sdk, PitMapData data, EstCurve curve, float laneLoss, float transit,
+                                       float toExit, int playerIdx, double sessionTime)
+        {
+            if (!data.Prediction.Valid) return;
+            bool inStall = sdk.GetBool("PlayerCarInPitStall");
+            if (data.PlayerOnPitRoad && _selfEnteredFromTrack && inStall)
+            {
+                float now = RejoinPredictor.TimeLost(true, laneLoss, transit, data.ServiceTime,
+                    _lane.LaneElapsed(playerIdx, sessionTime), _lane.StallElapsed(playerIdx), true, toExit);
+                // Under half a second apart the two rings sit on top of each other, so only one is shown.
+                if (data.TimeLost - now >= 0.5f)
+                {
+                    data.LeaveNowLost = now;
+                    var alt = RejoinPredictor.Predict(data.Cars, curve, now);
+                    data.LeaveNowPosition = alt.ClassPosition;
+                    data.LeaveNowPct = alt.RingPct;
+                }
+            }
+
+            MapCar self = data.Cars.Find(c => c.IsSelf);
+            double selfT = curve.EstAt(self.Pct);
+            foreach (var c in data.Cars)
+            {
+                if (c.IsSelf || c.OnPitRoad) continue;
+                c.RejoinGap = (float)RejoinPredictor.RoadGap(curve, selfT, c.Pct, data.TimeLost);
+                if (data.ExitPct >= 0f) c.ToExit = curve.Between(c.Pct, data.ExitPct);
             }
         }
 

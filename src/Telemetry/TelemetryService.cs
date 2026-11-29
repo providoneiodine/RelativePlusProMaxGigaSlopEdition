@@ -48,6 +48,7 @@ namespace RelativePlus.Telemetry
         private Dictionary<int, DriverEntry> _drivers = new Dictionary<int, DriverEntry>();
         private int _playerCarIdx = -1;
         private string _sessionType = "";
+        private int _incidentLimit = -1;
         private int _sessionTypeForNum = -1;
 
         /// <summary>
@@ -157,6 +158,7 @@ namespace RelativePlus.Telemetry
                     if (sessionNum != _sessionTypeForNum)
                     {
                         _sessionType = SessionInfoParser.SessionType(_sdk.SessionInfoYaml, sessionNum);
+                        _incidentLimit = SessionInfoParser.IncidentLimit(_sdk.SessionInfoYaml);
                         _sessionTypeForNum = sessionNum;
                     }
 
@@ -224,7 +226,11 @@ namespace RelativePlus.Telemetry
             snap.Rows = WindowAroundSelf(rows);
 
             // Its own failure must never take the relative down with it.
-            try { snap.PitMap = PitMap.Build(_sdk, _drivers, _playerCarIdx, sessionTime); }
+            try
+            {
+                snap.PitMap = PitMap.Build(_sdk, _drivers, _playerCarIdx, sessionTime);
+                if (snap.PitMap != null) snap.PitMap.IsRace = _sessionType.IndexOf("Race", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
             catch (Exception) { snap.PitMap = null; }
             return snap;
         }
@@ -504,6 +510,7 @@ namespace RelativePlus.Telemetry
             int lap = _sdk.GetInt("CarIdxLap", _playerCarIdx, -1);
             bool onPit = _sdk.GetBool("CarIdxOnPitRoad", _playerCarIdx);
             _fuel.Update(lap, fuel, onPit);
+            c.OnPitRoad = onPit;
 
             c.FuelLevel = fuel;
             c.BurnPerLap = _fuel.BurnPerLap;
@@ -515,6 +522,7 @@ namespace RelativePlus.Telemetry
             float pct = _sdk.GetFloat("CarIdxLapDistPct", _playerCarIdx, 0f);
             double needed = Math.Max(0.0, c.LapsRemaining - Math.Max(0f, pct));
             c.FuelShort = c.FuelLaps < needed;
+            c.FuelMarginLaps = c.FuelLaps - needed;
             c.FuelSavePerLap = FuelTracker.SaveToReach(fuel, c.BurnPerLap, needed);
         }
 
@@ -528,6 +536,7 @@ namespace RelativePlus.Telemetry
             _selfWasOnPitRoad = onPit;
 
             c.Incidents = count;
+            c.IncidentLimit = _incidentLimit;
             c.IncidentsSinceStop = _incidentsAtStop >= 0 ? Math.Max(0, count - _incidentsAtStop) : -1;
         }
 
@@ -547,6 +556,9 @@ namespace RelativePlus.Telemetry
             c.TrackWetness = _sdk.GetInt("TrackWetness", 0, 0);
             c.Skies = _sdk.GetInt("Skies", 0, -1);
             c.Precipitation = _sdk.GetFloat("Precipitation", 0, 0f);
+            c.Speed = _sdk.GetFloat("Speed", 0, 0f);
+            // irsdk_caution | irsdk_cautionWaving.
+            c.Caution = (_sdk.GetInt("SessionFlags", 0, 0) & (0x4000 | 0x8000)) != 0;
             // DisplayUnits: 0 = imperial, 1 = metric.
             c.Metric = _sdk.GetInt("DisplayUnits", 0, 1) != 0;
 

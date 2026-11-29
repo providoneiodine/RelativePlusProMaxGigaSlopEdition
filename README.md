@@ -110,7 +110,7 @@ alignment and edit mode. The ones worth knowing:
 | `opacity` | 1.0 | Locked-mode opacity |
 | `pitmap_mode` | track | `track`, `circle` or `line` |
 | `pitmap_hide_delay` | 8 | Seconds the map stays up after rejoining |
-| `pitmap_ring_color` | `#FF2BD6` | Rejoin ring and your dot |
+| `pitmap_ring_color` | `#FF3B3B` | Rejoin rings on the ribbon and map |
 | `pit_service_time` | 0 | Fixed stop length. 0 estimates it from the pit service settings |
 
 ## Accuracy

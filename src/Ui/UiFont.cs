@@ -14,6 +14,32 @@ namespace RelativePlus.Ui
         public static readonly FontFamily Family =
             new FontFamily(new Uri("pack://application:,,,/"), "./assets/fonts/#Allo, Segoe UI");
 
+        private static bool? _alloLoaded;
+
+        /// <summary>False when the embedded Allo failed to load and WPF fell back to Segoe UI.</summary>
+        public static bool AlloLoaded
+        {
+            get
+            {
+                if (_alloLoaded == null)
+                {
+                    GlyphTypeface g;
+                    // Allo alone, without the Segoe UI fallback, so a failed load shows up here.
+                    var alone = new FontFamily(new Uri("pack://application:,,,/"), "./assets/fonts/#Allo");
+                    var tf = new Typeface(alone, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+                    bool ok = tf.TryGetGlyphTypeface(out g);
+                    if (ok)
+                    {
+                        ok = false;
+                        foreach (var name in g.FamilyNames.Values)
+                            if (name.IndexOf("Allo", StringComparison.OrdinalIgnoreCase) >= 0) { ok = true; break; }
+                    }
+                    _alloLoaded = ok;
+                }
+                return _alloLoaded.Value;
+            }
+        }
+
         /// <summary>Makes every figure under root the same width; the setting inherits down the tree.</summary>
         public static void UseTabularFigures(DependencyObject root)
         {

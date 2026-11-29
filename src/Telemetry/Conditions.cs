@@ -103,6 +103,37 @@ namespace RelativePlus.Telemetry
 
         public bool IsWet { get { return TrackWetness >= 3; } }
 
+        /// <summary>Plain-language wetness for event cards, where "Vy Lt Wet" reads as code.</summary>
+        public string WetnessShort
+        {
+            get
+            {
+                switch (TrackWetness)
+                {
+                    case 1: return "Dry";
+                    case 2: return "Mostly dry";
+                    case 3: return "Damp";
+                    case 4: return "Light wet";
+                    case 5: return "Wet";
+                    case 6: return "Very wet";
+                    case 7: return "Flooded";
+                    default: return "-";
+                }
+            }
+        }
+
+
+        // ---- Driving state, for the event strip ----
+
+        /// <summary>Car speed in m/s; the strip briefs conditions while stopped.</summary>
+        public float Speed;
+
+        /// <summary>True while we are on pit road.</summary>
+        public bool OnPitRoad;
+
+        /// <summary>True under a caution flag.</summary>
+        public bool Caution;
+
 
         // ---- Grip ----
 
@@ -164,6 +195,9 @@ namespace RelativePlus.Telemetry
         /// <summary>True when the fuel aboard will not reach the end of the race.</summary>
         public bool FuelShort;
 
+        /// <summary>Laps of fuel over (positive) or short of (negative) the finish; NaN when unknown.</summary>
+        public double FuelMarginLaps = double.NaN;
+
         /// <summary>Litres per lap to save to reach the end; 0 when not short, -1 when unknown.</summary>
         public float FuelSavePerLap = -1f;
 
@@ -195,6 +229,9 @@ namespace RelativePlus.Telemetry
 
         /// <summary>Our incident count this session; -1 when the sim does not report it.</summary>
         public int Incidents = -1;
+
+        /// <summary>Incident limit for the session (DQ point); -1 when unlimited or unknown.</summary>
+        public int IncidentLimit = -1;
 
         /// <summary>Incidents since our last pit exit; -1 before a stop.</summary>
         public int IncidentsSinceStop = -1;

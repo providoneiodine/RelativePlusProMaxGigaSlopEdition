@@ -90,7 +90,9 @@ namespace RelativePlus.Screen
             if (together) area = Rectangle.Union(strip, titleRect);
 
             _frame = Reuse(_frame, area);
-            if (!_frame.Recapture()) return;
+            var h0 = Reading;
+            // A failed grab counts as a miss, so the overlay hides instead of sticking on screen.
+            if (!_frame.Recapture()) { if (h0 != null) h0(new BoxReading { TitleChecked = title != null }); return; }
 
             var r = new BoxReading();
             double centre; int height;

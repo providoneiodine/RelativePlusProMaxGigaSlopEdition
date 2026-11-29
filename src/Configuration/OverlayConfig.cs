@@ -111,13 +111,13 @@ namespace RelativePlus.Configuration
         /// </summary>
         public bool ShowMinutes = true;
 
-        /// <summary>Draw the conditions bar directly below the black box.</summary>
+        /// <summary>Draw the title-row figures and the event strip below the box.</summary>
         public bool ShowInfoBar = true;
 
-        /// <summary>Height of the conditions bar, in pixels.</summary>
+        /// <summary>Height of the event strip, in pixels. The pit rejoin panel adds the box footer to it.</summary>
         public double InfoBarHeight = 26;
 
-        /// <summary>Draw the grip reading at the right of the conditions bar.</summary>
+        /// <summary>Draw track grip in the title row.</summary>
         public bool ShowGrip = true;
 
         /// <summary>Draw the tyre life reading beside the grip reading.</summary>
@@ -129,10 +129,10 @@ namespace RelativePlus.Configuration
         /// </summary>
         public double TyreLifeScale = 1.0;
 
-        /// <summary>Draw laps of fuel in the conditions bar.</summary>
+        /// <summary>Draw laps of fuel in the title row.</summary>
         public bool ShowFuel = true;
 
-        /// <summary>Draw our incident count in the conditions bar.</summary>
+        /// <summary>Announce new incidents in the event strip.</summary>
         public bool ShowIncidents = true;
 
         /// <summary>Seconds behind us a faster-class car gets the blue bar; 0 turns it off.</summary>
@@ -146,7 +146,7 @@ namespace RelativePlus.Configuration
 
         /// <summary>Seconds the map stays up after rejoining from pit exit.</summary>
         public double PitMapHideDelay = 8;
-        public string PitMapRingColor = "#FF2BD6";
+        public string PitMapRingColor = "#FF3B3B";
 
         /// <summary>Stop length in seconds; 0 estimates it from the pit service settings.</summary>
         public double PitServiceTime = 0;
@@ -330,14 +330,15 @@ namespace RelativePlus.Configuration
             Num("irating_right_frac", c => c.IRatingRightFrac, (c, v) => c.IRatingRightFrac = v, false),
 
             Flag("show_info_bar", c => c.ShowInfoBar, (c, v) => c.ShowInfoBar = v, true,
-                "Conditions bar below the box."),
+                "Conditions and race figures in the box's title row, plus an event strip",
+                "below the box that only appears when something changes."),
             Num("info_bar_height", c => c.InfoBarHeight, (c, v) => c.InfoBarHeight = v, false),
             Flag("show_grip", c => c.ShowGrip, (c, v) => c.ShowGrip = v, false,
-                "Grip reading at the right of the conditions bar: how degraded grip is",
+                "Track grip in the title row (road glyph): how degraded grip is",
                 "against ideal conditions, 0-100%. A heuristic over the published weather",
                 "variables, not the sim's own grip figure, which it does not expose."),
             Flag("show_tyre_life", c => c.ShowTyreLife, (c, v) => c.ShowTyreLife = v, false,
-                "Tyre life beside it: grip left in YOUR tyres, as a share of a fresh set.",
+                "Tyre life beside it (tyre glyph): grip left in YOUR tyres, as a share of a fresh set.",
                 "Derived from laps on the set - the SDK's wear channels report the last",
                 "removed set, are delayed 20 minutes in a race, and cover your car only."),
             Num("tyre_life_scale", c => c.TyreLifeScale, (c, v) => c.TyreLifeScale = v, false,
@@ -345,10 +346,10 @@ namespace RelativePlus.Configuration
                 "series running longer stints than the defaults assume, below for shorter."),
 
             Flag("show_fuel", c => c.ShowFuel, (c, v) => c.ShowFuel = v, false,
-                "Laps of fuel aboard, from the median burn of clean laps. Red, with the",
-                "litres per lap to save, when it will not reach the end of the race."),
+                "Laps of fuel aboard in the title row, from the median burn of clean laps,",
+                "with the margin to the finish. Red when it will not reach the end."),
             Flag("show_incidents", c => c.ShowIncidents, (c, v) => c.ShowIncidents = v, false,
-                "Your incidents this session, with the count since your last stop in brackets."),
+                "Event card on each new incident, and a red card within 4x of the DQ limit."),
             Num("faster_class_window", c => c.FasterClassWindow, (c, v) => c.FasterClassWindow = v, false,
                 "Blue bar on a faster-class car within this many seconds behind you. 0 turns it off."),
 
@@ -409,7 +410,28 @@ namespace RelativePlus.Configuration
         {
             return double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d);
         }
-        public void Save()
+        private static readonly object WriteLock = new object();
+
+        /// <summary>Snapshots the settings now and writes the file on the thread pool, so a slow disk never stalls the UI.</summary>
+        public void SaveInBackground()
+        {
+            string text = Serialize();
+            System.Threading.Tasks.Task.Run(() => Write(text));
+        }
+
+        public void Save() { Write(Serialize()); }
+
+        private void Write(string text)
+        {
+            if (text == null) return;
+            lock (WriteLock)
+            {
+                try { File.WriteAllText(_path, text); }
+                catch (Exception) { /* saving geometry is best-effort */ }
+            }
+        }
+
+        private string Serialize()
         {
             try
             {
@@ -426,9 +448,9 @@ namespace RelativePlus.Configuration
                     sb.AppendLine(setting.Key + "=" + setting.Write(this));
                 }
 
-                File.WriteAllText(_path, sb.ToString());
+                return sb.ToString();
             }
-            catch (Exception) { /* saving geometry is best-effort */ }
+            catch (Exception) { return null; }
         }
     }
 }

@@ -25,6 +25,8 @@
 #                    name against the wrong car rather than as an error.
 #   PitPrediction  - pit exit maths: learned lane loss, stop estimate, rejoin position
 #                    and the recorded track outline, none checkable without a real stop.
+#   StripEvents    - the event strip's timing rules: what fires, how long it shows,
+#                    and what never flickers. Impossible to judge on a moving overlay.
 #   TyreLife       - the tyre degradation model, pinned the same way as the grip model:
 #                    on the properties it must have, there being no ground truth.
 $ErrorActionPreference = 'Stop'
@@ -111,6 +113,17 @@ Invoke-Suite 'IRatingPrediction' @(
     (Join-Path $src 'Telemetry\IRatingPredictor.cs'),
     (Join-Path $PSScriptRoot 'Harness.cs'),
     (Join-Path $PSScriptRoot 'IRatingPrediction.cs')
+)
+
+Invoke-Suite 'StripEvents' @(
+    (Join-Path $src 'Telemetry\Conditions.cs'),
+    (Join-Path $src 'Telemetry\GripModel.cs'),
+    (Join-Path $src 'Telemetry\EstCurve.cs'),
+    (Join-Path $src 'Telemetry\RejoinPredictor.cs'),
+    (Join-Path $src 'Telemetry\SessionInfo.cs'),
+    (Join-Path $src 'Ui\Events\StripEvents.cs'),
+    (Join-Path $PSScriptRoot 'Harness.cs'),
+    (Join-Path $PSScriptRoot 'StripEvents.cs')
 )
 
 Invoke-Suite 'SessionParsing' @(

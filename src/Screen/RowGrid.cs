@@ -97,6 +97,8 @@ namespace RelativePlus.Screen
             double pitch = AutoPitch(ink, from, to);
             if (res.HaveBadge && res.BadgeHeight > 8 && pitch > res.BadgeHeight * 1.6)
                 pitch /= Math.Round(pitch / res.BadgeHeight);
+            // Too few drivers to show a rhythm (a quiet practice): the badge is exactly one row tall.
+            if (pitch < 8 && res.HaveBadge && res.BadgeHeight > 8) pitch = res.BadgeHeight;
             if (pitch < 8) return res;
             double phase = res.HaveBadge ? res.SelfRowY : InkPhase(ink, from, to, pitch);
 
@@ -105,6 +107,7 @@ namespace RelativePlus.Screen
             if (footer == null && rowsOnly.Count > 2 && !OnGrid(rowsOnly[rowsOnly.Count - 1], phase, pitch))
                 footer = rowsOnly[rowsOnly.Count - 1];
 
+            if (title != null) title = TrimToAmber(f, p, title, amb, pitch);
             double top = title != null ? title.Y1 + 1 : 0;
             double bottom = footer != null ? footer.Y0 - 1 : h - 1;
 
@@ -165,6 +168,36 @@ namespace RelativePlus.Screen
         /// Right end of the title word itself. The expand icon at the far right of the
         /// title bar is the same on every box, so leaving it in would blur them together.
         /// </summary>
+        /// <summary>
+        /// Bright scenery behind the see-through title bar merges into the title cluster. The title
+        /// text itself is amber, so a cluster taller than a row is cut down to its amber run.
+        /// </summary>
+        private static Cluster TrimToAmber(Frame f, PanelRect p, Cluster c, int[] amb, double pitch)
+        {
+            if (c.Y1 - c.Y0 + 1 <= pitch * 1.2) return c;
+            int bestA = -1, bestB = -1, a = -1, gap = 0;
+            for (int y = c.Y0; y <= c.Y1 + 1; y++)
+            {
+                bool on = y <= c.Y1 && amb[y] >= 2;
+                if (on) { if (a < 0) a = y; gap = 0; continue; }
+                if (a >= 0 && ++gap > 2)
+                {
+                    int b = y - gap;
+                    if (b - a > bestB - bestA) { bestA = a; bestB = b; }
+                    a = -1; gap = 0;
+                }
+            }
+            if (a >= 0) { int b = c.Y1; if (b - a > bestB - bestA) { bestA = a; bestB = b; } }
+            if (bestA < 0 || bestB - bestA + 1 > pitch * 1.2) return c;
+
+            int mn = int.MaxValue, mx = -1;
+            for (int y = bestA; y <= bestB; y++)
+                for (int x = p.Left + 3; x <= p.Right - 3; x++)
+                    if (Frame.IsAmber(f.Rgb[(p.Top + y) * f.Width + x])) { if (x < mn) mn = x; if (x > mx) mx = x; }
+            if (mx < 0) return c;
+            return new Cluster { Y0 = bestA, Y1 = bestB, X0 = mn, X1 = mx, Ink = c.Ink, Amber = c.Amber };
+        }
+
         private static int TitleTextEnd(Frame f, PanelRect p, Cluster title, float inkLevel)
         {
             int end = title.X0, gap = 0, maxGap = Math.Max(12, (title.Y1 - title.Y0 + 1) * 2);

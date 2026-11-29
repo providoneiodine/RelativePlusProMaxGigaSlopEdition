@@ -132,6 +132,19 @@ internal static class PitPrediction
         Check.Near("gap to that one", r.BehindGap, 30, 1e-3);
         Check.Near("ring 30s back down the road", r.RingPct, 0.20, 1e-3);
 
+        Check.Equal("traffic ahead is the nearest on the road", r.TrafficAheadNumber, "3");
+        Check.Near("traffic ahead gap", r.TrafficAheadGap, 5, 1e-3);
+        Check.Equal("traffic behind wraps across the line", r.TrafficBehindNumber, "4");
+        Check.Near("traffic behind gap", r.TrafficBehindGap, 30, 1e-3);
+
+        // A lapped car and another class right at the exit are traffic; a car parked in the pit lane is not.
+        var parked = Car(5, 5, 21f); parked.OnPitRoad = true;
+        var t2 = RejoinPredictor.Predict(new List<MapCar> { Car(0, 5, 50f, true), Car(6, 2, 21f), Car(7, 5, 18.5f, false, 2), parked }, curve, 30f);
+        Check.Equal("lapped car 1 s ahead is traffic", t2.TrafficAheadNumber, "6");
+        Check.Near("its gap", t2.TrafficAheadGap, 1, 1e-3);
+        Check.Equal("other class 1.5 s behind is traffic", t2.TrafficBehindNumber, "7");
+        Check.Near("its gap", t2.TrafficBehindGap, 1.5, 1e-3);
+
         var wrap = RejoinPredictor.Predict(new List<MapCar> { Car(0, 3, 10f, true) }, curve, 30f);
         Check.Near("ring wraps across the line", wrap.RingPct, 0.80, 1e-3);
         Check.Equal("alone on track is P1", wrap.ClassPosition, 1);
@@ -173,6 +186,26 @@ internal static class PitPrediction
                    TrackOutlineRecorder.Build(pcts.GetRange(0, 300), xs.GetRange(0, 300), ys.GetRange(0, 300)) == null, "");
     }
 
+    private static void OutlineRecordsLive()
+    {
+        Check.Section("TrackOutline live recording");
+        // Two laps of a 90 s circle at 60 Hz, each line repeated once as a fast poll would see it.
+        string dir = Path.Combine(Path.GetTempPath(), "rp_outline_test_" + Guid.NewGuid().ToString("N"));
+        var rec = new TrackOutlineRecorder(dir);
+        rec.SetTrack("1_test");
+        double lap = 90, dt = 1 / 60.0, speed = 2 * Math.PI * 100 / lap;
+        for (double t = lap * 0.95; t < lap * 2.6; t += dt)
+        {
+            float pct = (float)((t / lap) % 1.0);
+            float yaw = (float)(pct * 2 * Math.PI + Math.PI / 2);
+            rec.Update(pct, t, (float)speed, 0f, yaw, true);
+            rec.Update(pct, t, (float)speed, 0f, yaw, true);
+        }
+        Check.True("shape recorded after one clean lap", rec.Shape != null, "");
+        Check.True("cached to disk", Directory.Exists(dir) && Directory.GetFiles(dir, "*.track").Length == 1, "");
+        try { Directory.Delete(dir, true); } catch (Exception) { }
+    }
+
     private static int Main()
     {
         Console.WriteLine("PitPrediction");
@@ -181,6 +214,7 @@ internal static class PitPrediction
         ServiceEstimate();
         RejoinMaths();
         OutlineCloses();
+        OutlineRecordsLive();
         return Check.Report("PitPrediction");
     }
 }

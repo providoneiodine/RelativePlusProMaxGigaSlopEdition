@@ -15,6 +15,11 @@ namespace RelativePlus.Telemetry
         public bool OnPitRoad;
         public bool IsSelf;
         public uint ClassColor;   // 0xRRGGBB, 0 when the sim gave none
+
+        /// <summary>Seconds this car is ahead of us (negative: behind) when we rejoin; NaN off the road.</summary>
+        public float RejoinGap = float.NaN;
+        /// <summary>Seconds until this car crosses the pit exit line; NaN off the road or with no exit learned.</summary>
+        public float ToExit = float.NaN;
     }
 
     internal sealed class RejoinPrediction
@@ -31,6 +36,16 @@ namespace RelativePlus.Telemetry
         public float AheadGap = float.NaN;   // seconds, positive
         public string BehindNumber = "";
         public float BehindGap = float.NaN;  // seconds, positive
+
+        /// <summary>
+        /// Nearest cars on the road at the exit, any class and any lap, cars in the pit lane
+        /// left out. This is traffic; the race-order neighbours above are not, since a lapped
+        /// car or one of another class can be right on your bumper.
+        /// </summary>
+        public string TrafficAheadNumber = "";
+        public float TrafficAheadGap = float.NaN;   // seconds, positive
+        public string TrafficBehindNumber = "";
+        public float TrafficBehindGap = float.NaN;  // seconds, positive
     }
 
     /// <summary>
@@ -74,11 +89,41 @@ namespace RelativePlus.Telemetry
             }
 
             result.ClassPosition = ahead + 1;
+            Traffic(cars, self, curve, timeLost, result);
             if (bestAhead < double.MaxValue) result.AheadGap = (float)bestAhead;
             if (bestBehind < double.MaxValue) result.BehindGap = (float)bestBehind;
             result.RingPct = curve.PctAt(self.Est - timeLost);
             result.Valid = true;
             return result;
+        }
+
+        /// <summary>
+        /// On-road neighbours at the exit. Positions are taken from lap fraction through our own
+        /// curve, so other classes are measured in our time, and gaps wrap to half a lap.
+        /// </summary>
+        private static void Traffic(List<MapCar> cars, MapCar self, EstCurve curve, float timeLost, RejoinPrediction result)
+        {
+            float lap = curve.LapTime;
+            if (lap <= 0f) return;
+            double selfT = curve.EstAt(self.Pct);
+            double bestAhead = double.MaxValue, bestBehind = double.MaxValue;
+            foreach (var c in cars)
+            {
+                if (c.IsSelf || c.OnPitRoad || c.Pct < 0f) continue;
+                double gap = RoadGap(curve, selfT, c.Pct, timeLost);
+                if (gap > 0) { if (gap < bestAhead) { bestAhead = gap; result.TrafficAheadNumber = c.CarNumber; } }
+                else if (-gap < bestBehind) { bestBehind = -gap; result.TrafficBehindNumber = c.CarNumber; }
+            }
+            if (bestAhead < double.MaxValue) result.TrafficAheadGap = (float)bestAhead;
+            if (bestBehind < double.MaxValue) result.TrafficBehindGap = (float)bestBehind;
+        }
+
+        /// <summary>Seconds a car at pct is ahead of us at the exit, wrapped to (-lap/2, lap/2].</summary>
+        public static double RoadGap(EstCurve curve, double selfT, float pct, float timeLost)
+        {
+            float lap = curve.LapTime;
+            double gap = curve.EstAt(pct) + timeLost - selfT;
+            return gap - Math.Floor(gap / lap + 0.5) * lap;
         }
 
         /// <summary>Race distance covered, in seconds of class pace: whole laps plus time into this one.</summary>

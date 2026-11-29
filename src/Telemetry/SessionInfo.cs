@@ -119,6 +119,22 @@ namespace RelativePlus.Telemetry
         }
 
         /// <summary>
+        /// WeekendOptions IncidentLimit, the count that disqualifies. -1 when the session
+        /// is unlimited or the field is missing.
+        /// </summary>
+        public static int IncidentLimit(string yaml)
+        {
+            if (string.IsNullOrEmpty(yaml)) return -1;
+            int i = yaml.IndexOf("IncidentLimit:", StringComparison.Ordinal);
+            if (i < 0) return -1;
+            int end = yaml.IndexOf('\n', i);
+            if (end < 0) end = yaml.Length;
+            string v = yaml.Substring(i + 14, end - i - 14).Trim();
+            int n;
+            return int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) && n > 0 ? n : -1;
+        }
+
+        /// <summary>
         /// Each car's class position at the start of the race, keyed by CarIdx. Empty
         /// when no grid can be found: practice and qualifying have none, nor does a race
         /// joined partway through. QualifyResultsInfo.Results carries the grid for a
