@@ -192,7 +192,15 @@ namespace RelativePlus.Ui
             icon.Margin = new Thickness(4, 0, 10, 0);
             Add(icon, 0);
             if (p.Position > 0)
-                Add(Stack(Text("REJOIN", lab, FontWeights.Bold, StripPalette.Label, 0), Text("P" + p.Position, big, FontWeights.Bold, StripPalette.Value, 0)), 1);
+            {
+                // The two lines overflow the panel and centre over its top line, so pull the big
+                // number up into the label's line gap and hold the label off the border.
+                var rejoin = Text("REJOIN", lab, FontWeights.Bold, StripPalette.Label, 0);
+                rejoin.Margin = new Thickness(0, 3, 0, 0);
+                var pos = Text("P" + p.Position, big, FontWeights.Bold, StripPalette.Value, 0);
+                pos.Margin = new Thickness(0, -Math.Round(big * 0.22), 0, 0);
+                Add(Stack(rejoin, pos), 1);
+            }
             else
                 Add(Text("REJOIN", mid, FontWeights.Bold, StripPalette.Label, 0), 1);
 
