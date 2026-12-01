@@ -147,6 +147,10 @@ namespace RelativePlus.Ui
         private RelativePlus.Screen.Frame _nameStrip;
         private readonly Dictionary<int, SolidColorBrush> _backingBrushes = new Dictionary<int, SolidColorBrush>();
 
+        /// <summary>Name-strip answers per row position, kept until the next strip (2 Hz) instead of re-sorting pixels every frame.</summary>
+        private readonly Dictionary<(double, double), int> _collisions = new Dictionary<(double, double), int>();
+        private RelativePlus.Screen.Frame _collisionStrip;
+
         /// <summary>The Relative title captured at alignment; null draws regardless.</summary>
         private TitleTemplate _title;
 
@@ -624,10 +628,18 @@ namespace RelativePlus.Ui
         /// </summary>
         private void PlaceLastBacking(RowVisual rv, double y)
         {
-            int bg = 0;
-            bool show = !string.IsNullOrEmpty(rv.Last.Text) &&
-                        NameCollision.Check(_nameStrip, y, _metrics.RowPitch, out bg);
-            if (!show) { rv.LastBacking.Visibility = Visibility.Collapsed; return; }
+            int bg = -1;
+            if (!string.IsNullOrEmpty(rv.Last.Text))
+            {
+                if (_collisionStrip != _nameStrip) { _collisions.Clear(); _collisionStrip = _nameStrip; }
+                var key = (Math.Round(y, 1), _metrics.RowPitch);
+                if (!_collisions.TryGetValue(key, out bg))
+                {
+                    if (!NameCollision.Check(_nameStrip, y, _metrics.RowPitch, out bg)) bg = -1;
+                    _collisions[key] = bg;
+                }
+            }
+            if (bg < 0) { rv.LastBacking.Visibility = Visibility.Collapsed; return; }
 
             SolidColorBrush brush;
             if (!_backingBrushes.TryGetValue(bg, out brush))
@@ -1058,7 +1070,7 @@ namespace RelativePlus.Ui
         private void TryRelocate()
         {
             if (_relocating || _editMode || _latest == null || !_latest.Connected) return;
-            bool titleOnly = false;
+            bool titleOnly = false, lost = false;
             if (_relocateBudget > 0)
             {
                 if (DateTime.UtcNow < _nextRelocate) return;
@@ -1066,18 +1078,21 @@ namespace RelativePlus.Ui
             }
             else
             {
-                // Lost watch: same-size title look every 2 s, the full search every fifth
-                // time. Without DXGI each desktop grab costs ~40 ms, so it slows to 10 s.
+                // Lost watch: same-size title look every 2 s, the costly any-size search every
+                // 15th time (~30 s). Without DXGI each desktop grab costs ~40 ms, so it slows to 10 s.
                 if (DateTime.UtcNow < _nextLostScan) return;
                 _nextLostScan = DateTime.UtcNow.AddSeconds(ScreenCapture.Fast != null ? 2 : 10);
-                titleOnly = _lostScans++ % 5 != 0;
+                titleOnly = _lostScans++ % 15 != 0;
+                lost = true;
             }
 
             _relocating = true;
             var tpl = _title;
             var vs = PointPicker.VirtualScreen();
             var near = new System.Drawing.Rectangle((int)Left, (int)Top, (int)ActualWidth, (int)BoxHeight);
-            System.Threading.Tasks.Task.Factory.StartNew(() => BoxRelocator.FindOnScreen(tpl, near, vs.X, vs.Y, vs.Width, vs.Height, titleOnly))
+            // Lost-watch looks skip the near grab; the desktop search right after covers it anyway.
+            var nearFirst = lost ? System.Drawing.Rectangle.Empty : near;
+            System.Threading.Tasks.Task.Factory.StartNew(() => BoxRelocator.FindOnScreen(tpl, nearFirst, vs.X, vs.Y, vs.Width, vs.Height, titleOnly))
                 .ContinueWith(t =>
                 {
                     _relocating = false;

@@ -77,11 +77,22 @@ namespace RelativePlus.Ui
         // Desaturated side tags for the rejoin gaps, so they never compete with a verdict.
         public static readonly Color Behind = Color.FromRgb(132, 178, 140), Ahead = Color.FromRgb(196, 128, 124);
 
+        private static readonly System.Collections.Generic.Dictionary<Color, SolidColorBrush> Brushes =
+            new System.Collections.Generic.Dictionary<Color, SolidColorBrush>();
+
+        /// <summary>One frozen brush per colour. A new brush each tick reads to WPF as a change and repaints the window.</summary>
         public static SolidColorBrush Brush(Color c)
         {
-            var b = new SolidColorBrush(c);
-            b.Freeze();
-            return b;
+            lock (Brushes)
+            {
+                SolidColorBrush b;
+                if (Brushes.TryGetValue(c, out b)) return b;
+                if (Brushes.Count > 512) Brushes.Clear();
+                b = new SolidColorBrush(c);
+                b.Freeze();
+                Brushes[c] = b;
+                return b;
+            }
         }
 
         public static Color ToneColor(Tone t)

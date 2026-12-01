@@ -173,7 +173,8 @@ namespace RelativePlus.Ui
             _wind.Text = c.WindSpeedDisplay.ToString("0", CultureInfo.InvariantCulture);
             _windUnit.Text = c.WindUnit;
             // Points the way the wind pushes the car; 0 rad comes at the nose, so it points down.
-            _arrowRotate.Angle = c.WindRelativeToCar * 180.0 / Math.PI + 180.0;
+            // Snapped to 3 degree steps, so steering doesn't repaint the window every tick.
+            _arrowRotate.Angle = Math.Round((c.WindRelativeToCar * 180.0 / Math.PI + 180.0) / 3.0) * 3.0;
             _arrow.Opacity = c.WindSpeedMs < GripModel.WindCalmMs ? 0.25 : 1.0;
             _rh.Text = (c.Humidity * 100f).ToString("0", CultureInfo.InvariantCulture) + "%";
 

@@ -35,15 +35,13 @@ namespace RelativePlus.Telemetry
         private static readonly double Br1 = 1600.0 / Math.Log(2.0);
 
         /// <summary>
-        /// Probability that a driver on rating <paramref name="a"/> finishes ahead of one
-        /// on rating <paramref name="b"/>. Not the plain Elo logistic: this is the form
+        /// Probability that driver a finishes ahead of driver b, given each one's
+        /// exp(-rating / Br1). Not the plain Elo logistic: this is the form
         /// the community calculators settled on, pairing two exponentials so the curve
         /// flattens at the extremes rather than running away.
         /// </summary>
-        private static double Chance(double a, double b)
+        private static double Chance(double ea, double eb)
         {
-            double ea = Math.Exp(-a / Br1);
-            double eb = Math.Exp(-b / Br1);
             double num = (1.0 - ea) * eb;
             double den = (1.0 - eb) * ea + num;
             if (den <= 0) return 0.5;
@@ -67,12 +65,14 @@ namespace RelativePlus.Telemetry
 
             // Expected finishing score: win chances against the whole field, less the
             // half point earned against oneself.
+            // Exponentials depend on one rating each, so they are taken once rather than per pair.
+            var e = new double[n];
+            for (int i = 0; i < n; i++) e[i] = Math.Exp(-entries[i].StartIRating / Br1);
             var expected = new double[n];
             for (int i = 0; i < n; i++)
             {
                 double sum = 0;
-                double ri = entries[i].StartIRating;
-                for (int j = 0; j < n; j++) sum += Chance(ri, entries[j].StartIRating);
+                for (int j = 0; j < n; j++) sum += Chance(e[i], e[j]);
                 expected[i] = sum - 0.5;
             }
 
