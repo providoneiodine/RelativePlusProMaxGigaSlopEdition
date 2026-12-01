@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -28,14 +29,30 @@ namespace RelativePlus.Screen
         {
             if (w < 8 || h < 4) return null;
             var t = new TitleTemplate { X = f.OriginX + fx, Y = f.OriginY + fy, W = w, H = h };
-            t.Mask = InkMask(f, fx, fy, w, h);
+            t.Mask = InkMask(f, fx, fy, w, h, InkFloor(f, fx, fy, w, h));
             int n = 0;
             foreach (bool b in t.Mask) if (b) n++;
             return n >= 15 ? t : null;
         }
 
-        /// <summary>Text pixels: amber, or well lighter than the dark panel behind.</summary>
-        private static bool[] InkMask(Frame f, int fx, int fy, int w, int h)
+        /// <summary>
+        /// Lightness a non-amber pixel needs to count as text: 110, or well above the area's
+        /// median when bright scenery shows through the panel. A fixed 110 read the whole
+        /// rectangle as ink over a sunlit car body, which hid the overlay.
+        /// </summary>
+        private static float InkFloor(Frame f, int fx, int fy, int w, int h)
+        {
+            var lum = new List<float>(w * h);
+            float[] all = f.Lum;
+            for (int y = Math.Max(0, fy); y < Math.Min(f.Height, fy + h); y++)
+                for (int x = Math.Max(0, fx); x < Math.Min(f.Width, fx + w); x++) lum.Add(all[y * f.Width + x]);
+            if (lum.Count == 0) return 110f;
+            lum.Sort();
+            return Math.Max(110f, lum[lum.Count / 2] + 45f);
+        }
+
+        /// <summary>Text pixels: amber, or lighter than <paramref name="floor"/>.</summary>
+        private static bool[] InkMask(Frame f, int fx, int fy, int w, int h, float floor)
         {
             var m = new bool[w * h];
             for (int y = 0; y < h; y++)
@@ -44,7 +61,7 @@ namespace RelativePlus.Screen
                     int sx = fx + x, sy = fy + y;
                     if (sx < 0 || sy < 0 || sx >= f.Width || sy >= f.Height) continue;
                     int i = sy * f.Width + sx;
-                    m[y * w + x] = f.Lum[i] >= 110 || Frame.IsAmber(f.Rgb[i]);
+                    m[y * w + x] = f.Lum[i] >= floor || Frame.IsAmber(f.Rgb[i]);
                 }
             return m;
         }
@@ -57,11 +74,12 @@ namespace RelativePlus.Screen
         {
             if (live == null || Mask == null) return 0;
             int ox = X - live.OriginX, oy = Y - live.OriginY;
+            float floor = InkFloor(live, ox - 1, oy - 1, W + 2, H + 2);
             double best = 0;
             for (int dy = -1; dy <= 1; dy++)
                 for (int dx = -1; dx <= 1; dx++)
                 {
-                    bool[] m = InkMask(live, ox + dx, oy + dy, W, H);
+                    bool[] m = InkMask(live, ox + dx, oy + dy, W, H, floor);
                     int inter = 0, uni = 0;
                     for (int i = 0; i < m.Length; i++)
                     {

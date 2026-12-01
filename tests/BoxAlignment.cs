@@ -312,6 +312,28 @@ internal static class BoxAlignmentSuite
     }
 
     [STAThread]
+    /// <summary>
+    /// Frames from a session clip (2026-11-30) where a sunlit car body behind the panel
+    /// made the title check miss and the overlay blinked off. Same spot, so the title
+    /// rectangle is fixed: captured from the clean frame, then matched against the others.
+    /// </summary>
+    static void BrightScenery()
+    {
+        string dir = Environment.GetEnvironmentVariable("RP_FIXTURES");
+        Check.Section("bright scenery behind the title");
+        if (string.IsNullOrEmpty(dir)) { Console.WriteLine("  (skipped: RP_FIXTURES not set)"); return; }
+        Frame Load(string name)
+        {
+            using (var bmp = new Bitmap(System.IO.Path.Combine(dir, name))) return Frame.FromBitmap(bmp, 180, 830);
+        }
+        var tpl = TitleTemplate.Capture(Load("relative_bright_before.png"), 32, 36, 99, 17);
+        if (tpl == null) { Check.True("title captured", false, ""); return; }
+        Check.InRange("bright car body behind the title still matches",
+                      tpl.Match(Load("relative_bright_scenery.png")), TitleTemplate.MatchThreshold, 1.0);
+        Check.InRange("STANDINGS in the same spot rejected",
+                      tpl.Match(Load("standings_same_spot.png")), 0, TitleTemplate.MatchThreshold - 0.1);
+    }
+
     static int Main()
     {
         Point[] seeds = { new Point(300, 150), new Point(20, 20), new Point(560, 250), new Point(300, 12) };
@@ -346,6 +368,7 @@ internal static class BoxAlignmentSuite
         }
 
         RealCaptures();
+        BrightScenery();
         Relocation();
         RealRelocation();
 
