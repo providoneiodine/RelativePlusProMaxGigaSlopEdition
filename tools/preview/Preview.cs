@@ -266,7 +266,8 @@ namespace RelativePlus.Preview
                 canvas.Children.Add(title.Root);
 
                 var strip = new EventStrip();
-                strip.Layout(w, boxH, cfg.InfoBarHeight, boxH, cfg.InfoBarHeight * 2, Math.Max(9, cfg.FontSize - 1));
+                double sf = Math.Max(9, cfg.FontSize - 1);
+                strip.Layout(w, boxH, cfg.InfoBarHeight, boxH, EventStrip.PitHeightFor(cfg.InfoBarHeight, sf), sf);
                 strip.Update(SampleStrip());
                 canvas.Children.Add(strip.Root);
             }

@@ -65,6 +65,8 @@ namespace RelativePlus.Ui
     internal static class StripPalette
     {
         public static readonly Color Label = Color.FromArgb(170, 175, 175, 190);
+        // Secondary text on the strip: dimmed by colour, not alpha, so it holds contrast over bright scenery.
+        public static readonly Color Muted = Color.FromRgb(158, 160, 174);
         public static readonly Color Value = Color.FromRgb(238, 238, 245);
         public static readonly Color Accent = Color.FromRgb(250, 205, 60);
         public static readonly Color Good = Color.FromRgb(90, 210, 110);

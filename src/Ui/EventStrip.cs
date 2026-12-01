@@ -29,6 +29,16 @@ namespace RelativePlus.Ui
         private readonly HashSet<int> _seenInstances = new HashSet<int>();
         private string _cardsKey = "", _trayKey = "", _pitKey = "";
         private double _font = 13, _normalTop, _normalH, _pitTop, _pitH, _width;
+
+        /// <summary>The pit panel is sized from the font, like its content, so the on-track strip can grow on its own.</summary>
+        public static double PitHeightFor(double stripHeight, double fontSize)
+        {
+            return Math.Max(stripHeight + 8, Math.Round(fontSize * 2.85));
+        }
+
+        // Card type scales with the strip so a taller strip reads further away; never below the font setting.
+        private double CardValue { get { return Math.Max(_font + 3, Math.Round(_normalH * 0.78)); } }
+        private double CardSmall { get { return Math.Max(10, Math.Round(CardValue * 0.66)); } }
         private bool _pitMode, _shown;
 
         public UIElement Root { get { return _root; } }
@@ -51,8 +61,8 @@ namespace RelativePlus.Ui
         /// <summary>The normal slot sits under the box; the pit panel also covers the box footer.</summary>
         public void Layout(double width, double normalTop, double normalHeight, double pitTop, double pitHeight, double fontSize)
         {
-            _width = width; _normalTop = normalTop; _normalH = normalHeight; _pitTop = pitTop; _pitH = pitHeight;
-            if (Math.Abs(fontSize - _font) > 0.01) { _font = fontSize; _cardsKey = _trayKey = _pitKey = ""; }
+            if (Math.Abs(fontSize - _font) > 0.01 || Math.Abs(normalHeight - _normalH) > 0.01) _cardsKey = _trayKey = _pitKey = "";
+            _width = width; _normalTop = normalTop; _normalH = normalHeight; _pitTop = pitTop; _pitH = pitHeight; _font = fontSize;
             Place();
         }
 
@@ -115,19 +125,33 @@ namespace RelativePlus.Ui
             Color label = crit ? StripPalette.CriticalInk : warn ? StripPalette.WarnText : StripPalette.Label;
             Color icon = crit ? StripPalette.CriticalInk : warn ? StripPalette.Warn : StripPalette.ToneColor(c.Tone);
 
+            double value = CardValue, small = CardSmall;
             var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var g = Glyphs.Make(c.Glyph, Math.Round(_font * 1.25), StripPalette.Brush(icon));
-            g.Margin = new Thickness(0, 0, 6, 0);
+            var g = Glyphs.Make(c.Glyph, Math.Round(value * 1.05), StripPalette.Brush(icon));
+            g.Margin = new Thickness(0, 0, Math.Round(small * 0.6), 0);
             sp.Children.Add(g);
-            sp.Children.Add(Text(c.Label, Math.Max(8, _font - 3), FontWeights.Bold, label, 6));
-            sp.Children.Add(Text(c.Value, _font + 3, FontWeights.Bold, ink, 0));
-            if (!string.IsNullOrEmpty(c.Unit)) sp.Children.Add(Text(c.Unit, Math.Max(8, _font - 2), FontWeights.SemiBold, crit ? ink : StripPalette.Label, 0, 5));
 
+            // One line of runs so label, value and unit share a baseline instead of each centring on its own box.
+            var t = new TextBlock
+            {
+                FontFamily = UiFont.Family,
+                VerticalAlignment = VerticalAlignment.Center,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                LineHeight = value
+            };
+            t.Inlines.Add(Run(c.Label + "  ", small, FontWeights.Bold, label));
+            t.Inlines.Add(Run(c.Value, value, FontWeights.Bold, ink));
+            if (!string.IsNullOrEmpty(c.Unit))
+                t.Inlines.Add(Run(" " + c.Unit, small, FontWeights.SemiBold, crit ? ink : warn ? StripPalette.WarnText : StripPalette.Muted));
+            sp.Children.Add(t);
+
+            double pad = Math.Round(small * 0.75);
             var b = new Border
             {
                 Child = sp,
-                Padding = new Thickness(crit || warn ? 8 : 2, 1, crit || warn ? 9 : 4, 1),
-                Margin = new Thickness(0, 0, 8, 0),
+                Height = Math.Max(1, _normalH - 3),
+                Padding = new Thickness(crit || warn ? pad : 0, 0, crit || warn ? pad + 1 : 2, 0),
+                Margin = new Thickness(0, 0, Math.Round(value * 0.8), 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 CornerRadius = new CornerRadius(crit ? 2 : 4)
             };
@@ -136,7 +160,7 @@ namespace RelativePlus.Ui
             {
                 b.Background = StripPalette.Brush(Color.FromArgb(41, 255, 138, 61));
                 b.BorderBrush = StripPalette.Brush(StripPalette.Warn);
-                b.BorderThickness = new Thickness(1.5);
+                b.BorderThickness = new Thickness(1.25);
             }
             return b;
         }
@@ -167,10 +191,11 @@ namespace RelativePlus.Ui
             _tray.Children.Clear();
             foreach (var t in items)
             {
-                var g = Glyphs.Make(t.Glyph, Math.Round(_font * 1.05), StripPalette.Brush(StripPalette.ToneColor(t.Tone)));
-                g.Margin = new Thickness(12, 0, 5, 0);
+                double s = Math.Max(_font - 1, Math.Round(CardSmall * 1.1));
+                var g = Glyphs.Make(t.Glyph, Math.Round(s * 1.15), StripPalette.Brush(StripPalette.ToneColor(t.Tone)));
+                g.Margin = new Thickness(Math.Round(s * 1.1), 0, Math.Round(s * 0.4), 0);
                 _tray.Children.Add(g);
-                _tray.Children.Add(Text(t.Text, Math.Max(8, _font - 1), FontWeights.SemiBold, StripPalette.Label, 0));
+                _tray.Children.Add(Text(t.Text, s, FontWeights.SemiBold, StripPalette.Muted, 0));
             }
         }
 
@@ -247,6 +272,11 @@ namespace RelativePlus.Ui
             var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             foreach (var k in kids) s.Children.Add(k);
             return s;
+        }
+
+        private static System.Windows.Documents.Run Run(string text, double size, FontWeight w, Color c)
+        {
+            return new System.Windows.Documents.Run(text) { FontSize = size, FontWeight = w, Foreground = StripPalette.Brush(c) };
         }
 
         private static TextBlock Text(string text, double size, FontWeight w, Color c, double right, double left = 0, double rightExtra = 0)

@@ -572,9 +572,9 @@ namespace RelativePlus.Ui
                 _titleBar.Layout(titleRight + 14, rightEdge, titleCy, _cfg.FontSize);
                 _titleBar.SetVisible(_cfg.ShowFuel, _cfg.ShowGrip, _cfg.ShowTyreLife);
 
-                // The pit panel is twice the strip's height, in the room the window grows for it.
+                // The pit panel takes the strip's slot plus the room the window grows for it.
                 _strip.Layout(ActualWidth, BoxHeight, _cfg.InfoBarHeight,
-                              BoxHeight, _cfg.InfoBarHeight * 2, Math.Max(9, _cfg.FontSize - 1));
+                              BoxHeight, PitPanelHeight, StripFont);
             }
             else
             {
@@ -1310,12 +1310,15 @@ namespace RelativePlus.Ui
         /// <summary>Grows the window down for the pit panel, or back; the box itself stays put.</summary>
         private void SetPitExtra(bool pit)
         {
-            double want = pit && _cfg.ShowInfoBar ? _cfg.InfoBarHeight : 0;
+            double want = pit && _cfg.ShowInfoBar ? Math.Max(0, PitPanelHeight - _cfg.InfoBarHeight) : 0;
             if (Math.Abs(want - _pitExtra) < 0.5) return;
             double delta = want - _pitExtra;
             _pitExtra = want;
             Height = Math.Max(1, Height + delta);
         }
+
+        private double StripFont { get { return Math.Max(9, _cfg.FontSize - 1); } }
+        private double PitPanelHeight { get { return EventStrip.PitHeightFor(_cfg.InfoBarHeight, StripFont); } }
 
         private void HideAllRows()
         {
