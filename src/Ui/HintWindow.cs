@@ -38,7 +38,7 @@ namespace RelativePlus.Ui
             _text.FontWeight = FontWeights.SemiBold;
             _border.Child = _text;
             Content = _border;
-            UiFont.UseTabularFigures(this);
+            UiFont.Apply(this);
 
             // The hint never takes the mouse or the focus; it is a readout only.
             SourceInitialized += (s, e) => NativeWindow.SetClickThrough(this, true);

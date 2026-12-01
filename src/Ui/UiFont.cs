@@ -40,6 +40,13 @@ namespace RelativePlus.Ui
             }
         }
 
+        /// <summary>Makes Allo the inherited default under root, with tabular figures, so no text can fall back to the system font.</summary>
+        public static void Apply(DependencyObject root)
+        {
+            TextElement.SetFontFamily(root, Family);
+            UseTabularFigures(root);
+        }
+
         /// <summary>Makes every figure under root the same width; the setting inherits down the tree.</summary>
         public static void UseTabularFigures(DependencyObject root)
         {

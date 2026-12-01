@@ -209,7 +209,7 @@ namespace RelativePlus.Ui
 
             BuildVisualTree();
             Content = _canvas;
-            UiFont.UseTabularFigures(this);
+            UiFont.Apply(this);
 
             _telemetry.SnapshotReady += OnSnapshot;
             Loaded += OnLoaded;

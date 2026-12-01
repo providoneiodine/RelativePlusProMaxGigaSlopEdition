@@ -34,6 +34,7 @@ namespace RelativePlus.Ui
         public PointPicker()
         {
             WindowStyle = WindowStyle.None;
+            UiFont.Apply(this);
             AllowsTransparency = true;
             // A fully transparent window lets clicks fall through to the sim.
             Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));

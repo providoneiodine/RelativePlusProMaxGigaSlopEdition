@@ -17,8 +17,8 @@ namespace RelativePlus
             {
                 if (!createdNew)
                 {
-                    MessageBox.Show("RelativePlus is already running.", "RelativePlus",
-                        MessageBoxButton.OK, MessageBoxImage.Information);
+                    new Application();
+                    Notice.Show("RelativePlus is already running.");
                     return 1;
                 }
 

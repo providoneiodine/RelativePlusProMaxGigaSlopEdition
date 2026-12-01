@@ -39,6 +39,7 @@ namespace RelativePlus.Ui
 
             Title = "RelativePlus pit map";
             WindowStyle = WindowStyle.None;
+            UiFont.Apply(this);
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             Topmost = true;
