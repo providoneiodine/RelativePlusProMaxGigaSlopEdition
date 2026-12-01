@@ -7,17 +7,21 @@ using System.Text;
 namespace RelativePlus.Telemetry
 {
     /// <summary>
-    /// Learns, per track, where pit road starts and ends and how long the lane takes to
-    /// drive excluding the stop itself. Every car's real stops feed it; garage spawns and
-    /// cars leaving the world are ignored, since both toggle OnPitRoad without a stop.
+    /// Learns, per track, where pit road starts and ends, how long the lane takes to drive
+    /// excluding the stop, and the exit loss: time given away from the exit line until the
+    /// car is back at race pace. Every car feeds it; garage spawns teach the exit side only.
     /// </summary>
     internal sealed class PitLossModel
     {
         // irsdk_TrkLoc values.
         public const int SurfNotInWorld = -1;
         public const int SurfInPitStall = 1;
+        public const int SurfOnTrack = 3;
 
         private const int MaxSamples = 15;
+
+        /// <summary>Race-pace seconds after merging onto the track at which the exit loss is read.</summary>
+        public const float ExitWindow = 15f;
 
         private sealed class CarState
         {
@@ -27,6 +31,12 @@ namespace RelativePlus.Telemetry
             public float EntryPct;
             public double StallTime;
             public double LastTime;
+
+            // Exit loss measurement, from the exit line until ExitWindow after merging.
+            public bool Tracking;
+            public double LineTime, MergeTime, MoveTime;
+            public float LineEst, MergeEst, LastPct;
+            public bool Merged;
         }
 
         private readonly Dictionary<int, CarState> _cars = new Dictionary<int, CarState>();
@@ -34,7 +44,11 @@ namespace RelativePlus.Telemetry
         private readonly List<float> _ownTransit = new List<float>();
         private readonly List<float> _entry = new List<float>();
         private readonly List<float> _exit = new List<float>();
+        private readonly List<float> _exitLoss = new List<float>();
+        private readonly List<float> _ownExitLoss = new List<float>();
+        private readonly List<float> _launch = new List<float>();
         private float _savedTransit = -1f, _savedEntry = -1f, _savedExit = -1f;
+        private float _savedExitLoss = float.NaN, _savedLaunch = -1f;
         private int _savedCount;
 
         private readonly string _path;
@@ -51,7 +65,9 @@ namespace RelativePlus.Telemetry
             _trackKey = key ?? "";
             _cars.Clear();
             _transit.Clear(); _ownTransit.Clear(); _entry.Clear(); _exit.Clear();
-            _savedTransit = _savedEntry = _savedExit = -1f;
+            _exitLoss.Clear(); _ownExitLoss.Clear(); _launch.Clear();
+            _savedTransit = _savedEntry = _savedExit = _savedLaunch = -1f;
+            _savedExitLoss = float.NaN;
             _savedCount = 0;
             LoadTrack();
         }
@@ -59,9 +75,9 @@ namespace RelativePlus.Telemetry
         /// <summary>Forgets in-progress stops, e.g. on a session change, but keeps what was learned.</summary>
         public void ResetCars() { _cars.Clear(); }
 
-        /// <summary>Feeds one car's state for this tick.</summary>
+        /// <summary>Feeds one car's state for this tick; est is CarIdxEstTime and classLap its class lap.</summary>
         public void Update(int carIdx, bool isSelf, bool onPitRoad, int surface,
-                           float pct, double sessionTime)
+                           float pct, float est, float classLap, double sessionTime)
         {
             CarState st;
             if (!_cars.TryGetValue(carIdx, out st))
@@ -73,6 +89,7 @@ namespace RelativePlus.Telemetry
 
             double dt = sessionTime - st.LastTime;
             st.LastTime = sessionTime;
+            if (st.Tracking) TrackExit(st, isSelf, onPitRoad, surface, pct, est, classLap, sessionTime, dt);
 
             if (onPitRoad && !st.WasOnPit)
             {
@@ -89,22 +106,72 @@ namespace RelativePlus.Telemetry
             }
             else if (!onPitRoad && st.WasOnPit)
             {
-                if (st.Valid && surface != SurfNotInWorld && pct >= 0f)
+                // Any drive out counts for the exit side, a garage spawn included.
+                if (surface != SurfNotInWorld && pct >= 0f && dt < 1.0)
                 {
+                    Push(_exit, pct);
+                    st.Tracking = true; st.Merged = false;
+                    st.LineTime = st.MoveTime = sessionTime; st.LineEst = est; st.LastPct = pct;
+
                     double transit = sessionTime - st.EntryTime - st.StallTime;
-                    if (transit > 3 && transit < 300)
+                    if (st.Valid && transit > 3 && transit < 300)
                     {
                         Push(_transit, (float)transit);
                         if (isSelf) Push(_ownTransit, (float)transit);
                         Push(_entry, st.EntryPct);
-                        Push(_exit, pct);
-                        Save();
                     }
+                    Save();
                 }
                 st.Valid = false;
             }
 
             st.WasOnPit = onPitRoad;
+        }
+
+        /// <summary>
+        /// Follows a car from the exit line until it has run ExitWindow at race pace after
+        /// merging, then records how far behind a race-pace car it fell. A car that stops,
+        /// goes back in, leaves the world or never merges gives no sample.
+        /// </summary>
+        private void TrackExit(CarState st, bool isSelf, bool onPitRoad, int surface, float pct,
+                               float est, float classLap, double now, double dt)
+        {
+            if (onPitRoad || surface == SurfNotInWorld || pct < 0f || dt > 1.0 || classLap <= 1f
+                || now - st.LineTime > 60) { st.Tracking = false; return; }
+
+            if (Math.Abs(pct - st.LastPct) > 1e-5f) { st.MoveTime = now; st.LastPct = pct; }
+            if (now - st.MoveTime > 1.5) { st.Tracking = false; return; }   // parked, e.g. waiting for a gap
+
+            if (!st.Merged)
+            {
+                if (surface != SurfOnTrack) return;
+                st.Merged = true; st.MergeTime = now; st.MergeEst = est;
+            }
+
+            float sinceMerge = Wrap(est - st.MergeEst, classLap);
+            if (sinceMerge < ExitWindow) return;
+
+            st.Tracking = false;
+            float race = Wrap(est - st.LineEst, classLap);
+            float loss = (float)(now - st.LineTime) - race;
+            if (loss < -5f || loss > 20f) return;
+            Push(_exitLoss, loss);
+            if (isSelf) Push(_ownExitLoss, loss);
+            Save();
+        }
+
+        private static float Wrap(float d, float lap)
+        {
+            if (d < -lap * 0.5f) d += lap;
+            return d;
+        }
+
+        /// <summary>Records our own launch overhead: drive time from standstill to the line less distance at the limit.</summary>
+        public void AddLaunch(float seconds)
+        {
+            if (seconds <= 0f || seconds > 3f) return;
+            Push(_launch, seconds);
+            Save();
         }
 
         /// <summary>Seconds spent stationary in the current stop, or -1 when the car is not in one.</summary>
@@ -136,6 +203,20 @@ namespace RelativePlus.Telemetry
 
         public float EntryPct { get { return _entry.Count > 0 ? Median(_entry) : _savedEntry; } }
         public float ExitPct { get { return _exit.Count > 0 ? Median(_exit) : _savedExit; } }
+
+        /// <summary>Seconds lost from the exit line until back at race pace; NaN until measured. Own exits win.</summary>
+        public float ExitLoss
+        {
+            get
+            {
+                if (_ownExitLoss.Count > 0) return Median(_ownExitLoss);
+                if (_exitLoss.Count > 0) return Median(_exitLoss);
+                return _savedExitLoss;
+            }
+        }
+
+        /// <summary>Our launch overhead in seconds; -1 until measured.</summary>
+        public float Launch { get { return _launch.Count > 0 ? Median(_launch) : _savedLaunch; } }
 
         /// <summary>True once at least one real stop has been timed here, this session or before.</summary>
         public bool IsLearned { get { return LaneTransit > 0f && EntryPct >= 0f && ExitPct >= 0f; } }
@@ -169,7 +250,7 @@ namespace RelativePlus.Telemetry
             return n % 2 == 1 ? copy[n / 2] : 0.5f * (copy[n / 2 - 1] + copy[n / 2]);
         }
 
-        // ---- Persistence: one line per track, "key|entry|exit|transit|count" ----
+        // ---- Persistence: one line per track, "key|entry|exit|transit|count|exitLoss|launch" ----
 
         private Dictionary<string, string> ReadAll()
         {
@@ -198,6 +279,12 @@ namespace RelativePlus.Telemetry
             _savedExit = ParseF(f[2]);
             _savedTransit = ParseF(f[3]);
             int.TryParse(f[4], out _savedCount);
+            if (f.Length >= 7)
+            {
+                float loss;
+                if (float.TryParse(f[5], NumberStyles.Float, CultureInfo.InvariantCulture, out loss)) _savedExitLoss = loss;
+                _savedLaunch = ParseF(f[6]);
+            }
         }
 
         private void Save()
@@ -209,7 +296,8 @@ namespace RelativePlus.Telemetry
                 all[_trackKey] = string.Join("|", new[]
                 {
                     _trackKey, F(EntryPct), F(ExitPct), F(LaneTransit),
-                    SampleCount.ToString(CultureInfo.InvariantCulture)
+                    SampleCount.ToString(CultureInfo.InvariantCulture),
+                    float.IsNaN(ExitLoss) ? "-" : F(ExitLoss), F(Launch)
                 });
                 var sb = new StringBuilder();
                 foreach (string l in all.Values) sb.AppendLine(l);

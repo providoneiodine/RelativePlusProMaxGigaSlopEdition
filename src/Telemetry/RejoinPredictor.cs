@@ -133,19 +133,38 @@ namespace RelativePlus.Telemetry
         }
 
         /// <summary>
-        /// Time lost from now to the exit line while on track: lane loss plus the stop. On pit
-        /// road it is what is left of both, less the track time from here to the exit line.
+        /// Time lost versus a race-pace car, read once we are back up to speed after the exit.
+        /// On track it is lane loss, stop and exit loss; on pit road before the stop it is what
+        /// is left of lane and stop, less the track time from here to the exit line.
         /// </summary>
         public static float TimeLost(bool onPitRoad, float laneLoss, float laneTransit,
                                      float service, double laneElapsed, double stallElapsed,
-                                     bool serviceDone, float trackTimeToExit)
+                                     float trackTimeToExit, float exitLoss)
         {
-            if (!onPitRoad || laneElapsed < 0) return laneLoss + service;
+            if (!onPitRoad || laneElapsed < 0) return laneLoss + service + exitLoss;
 
             double moving = laneElapsed - Math.Max(0, stallElapsed);
             double laneLeft = Math.Max(0, laneTransit - moving);
-            double serviceLeft = serviceDone ? 0 : Math.Max(0, service - Math.Max(0, stallElapsed));
-            return (float)(laneLeft + serviceLeft - trackTimeToExit);
+            double serviceLeft = Math.Max(0, service - Math.Max(0, stallElapsed));
+            return (float)(laneLeft + serviceLeft - trackTimeToExit + exitLoss);
+        }
+
+        /// <summary>
+        /// Time lost from the box or from rolling out of it: stop left, the drive to the exit
+        /// line less the track time it covers, and the exit loss. driveToLine counts from a standstill.
+        /// </summary>
+        public static float FromStall(float serviceLeft, float driveToLine, double sinceLeave,
+                                      float trackTimeToExit, float exitLoss)
+        {
+            double drive = Math.Max(0, driveToLine - Math.Max(0, sinceLeave));
+            return (float)(Math.Max(0, serviceLeft) + drive - trackTimeToExit + exitLoss);
+        }
+
+        /// <summary>Seconds to drive d metres from a standstill at a pit limit of v m/s, given the launch overhead.</summary>
+        public static float DriveTime(float metres, float limit, float launch)
+        {
+            if (limit <= 1f) limit = 60f / 3.6f;
+            return launch + Math.Max(0f, metres) / limit;
         }
     }
 }

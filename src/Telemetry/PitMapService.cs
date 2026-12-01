@@ -61,6 +61,16 @@ namespace RelativePlus.Telemetry
         /// <summary>Lane loss used before any stop has been timed at this track.</summary>
         public float DefaultLaneLoss = 25f;
 
+        /// <summary>Starting guesses until measured: exit loss past the line, and launch overhead from a standstill.</summary>
+        public float DefaultExitLoss = 3.5f;
+        public float DefaultLaunch = 1.5f;
+
+        // Our last standstill in the box, where the drive to the exit line is timed from.
+        private bool _hasStill;
+        private double _stillTime;
+        private float _stillPct;
+        private float _trackMetres, _pitLimit;
+
         public PitServiceModel Service { get { return _service; } }
 
         public PitMapService(string dataDir)
@@ -77,12 +87,14 @@ namespace RelativePlus.Telemetry
             _lane.SetTrack(key);
             _outline.SetTrack(key);
             _tankCapacity = TankCapacity(yaml);
+            _trackMetres = (float)ParseD(Field(yaml, "\n TrackLength:")) * 1000f;
+            _pitLimit = (float)ParseD(Field(yaml, "\n TrackPitSpeedLimit:")) / 3.6f;
         }
 
         public void OnSessionChange()
         {
             _lane.ResetCars();
-            _selfWasOnPit = _selfEnteredFromTrack = _selfStopped = false;
+            _selfWasOnPit = _selfEnteredFromTrack = _selfStopped = _hasStill = false;
         }
 
         private double _tankCapacity;
@@ -111,7 +123,7 @@ namespace RelativePlus.Telemetry
                 bool onPit = sdk.GetBool("CarIdxOnPitRoad", i);
                 float est = sdk.GetFloat("CarIdxEstTime", i, 0f);
 
-                _lane.Update(i, i == playerIdx, onPit, surface, pct, sessionTime);
+                _lane.Update(i, i == playerIdx, onPit, surface, pct, est, drv.CarClassEstLapTime, sessionTime);
                 if (lap < 0 || pct < 0f || surface == SurfNotInWorld) continue;
 
                 // Only racing cars teach the curve; pit lane and off-track times are not race pace.
@@ -143,7 +155,19 @@ namespace RelativePlus.Telemetry
                 _selfStopped = false;
             }
             if (onPit && inStall) _selfStopped = true;
-            if (!onPit) _selfEnteredFromTrack = false;
+
+            float selfPct = sdk.GetFloat("CarIdxLapDistPct", playerIdx, -1f);
+            if (onPit && inStall && sdk.GetFloat("Speed") < 0.5f && selfPct >= 0f)
+            {
+                _hasStill = true; _stillTime = sessionTime; _stillPct = selfPct;
+            }
+            if (!onPit && _selfWasOnPit && _hasStill && surface != SurfNotInWorld)
+            {
+                // Launch overhead is what the drive took beyond the distance at the limit.
+                float d = DistanceToLine(_stillPct, selfPct);
+                if (d >= 0f) _lane.AddLaunch((float)(sessionTime - _stillTime) - d / PitLimit);
+            }
+            if (!onPit) { _selfEnteredFromTrack = false; _hasStill = false; }
             _selfWasOnPit = onPit;
 
             data.PlayerOnPitRoad = onPit;
@@ -184,29 +208,28 @@ namespace RelativePlus.Telemetry
             // Without a learned lane, the transit is the loss plus the racing time it replaces.
             float transit = _lane.IsLearned ? _lane.LaneTransit : laneLoss;
             float selfPct = sdk.GetFloat("CarIdxLapDistPct", playerIdx, 0f);
-            float toExit = _lane.IsLearned ? curve.Between(selfPct, _lane.ExitPct) : 0f;
+            float exitLoss = ExitLoss;
+            bool fromBox = data.PlayerOnPitRoad && (_selfStopped || !_selfEnteredFromTrack);
 
-            if (data.PlayerOnPitRoad && !_selfEnteredFromTrack)
+            if (fromBox)
             {
-                // Spawned into the box: no stop to serve, only the rest of the lane to drive.
-                float frac = 0.5f;
-                if (_lane.IsLearned)
-                {
-                    float len = EstCurve.Wrap01(_lane.ExitPct - _lane.EntryPct);
-                    if (len > 1e-3f) frac = Math.Min(1f, EstCurve.Wrap01(_lane.ExitPct - selfPct) / len);
-                }
-                data.TimeLost = transit * frac - toExit;
+                // In the box or rolling out of it; a garage spawn has no stop to serve.
+                float serviceLeft = 0f;
+                if (_selfEnteredFromTrack && sdk.GetBool("PlayerCarInPitStall"))
+                    serviceLeft = (float)Math.Max(0, data.ServiceTime - Math.Max(0, _lane.StallElapsed(playerIdx)));
+                data.TimeLost = BoxLost(curve, selfPct, serviceLeft, sessionTime, exitLoss);
             }
             else
             {
+                float toExit = _lane.IsLearned ? curve.Between(selfPct, _lane.ExitPct) : 0f;
                 data.TimeLost = RejoinPredictor.TimeLost(
                     data.PlayerOnPitRoad, laneLoss, transit, data.ServiceTime,
                     _lane.LaneElapsed(playerIdx, sessionTime), _lane.StallElapsed(playerIdx),
-                    _selfStopped && !sdk.GetBool("PlayerCarInPitStall"), toExit);
+                    toExit, exitLoss);
             }
 
             data.Prediction = RejoinPredictor.Predict(data.Cars, curve, data.TimeLost);
-            LeaveNowAndRibbon(sdk, data, curve, laneLoss, transit, toExit, playerIdx, sessionTime);
+            LeaveNowAndRibbon(sdk, data, curve, selfPct, sessionTime, exitLoss);
 
             // Each step is placed by the same rule as the estimate, just with a different stop length.
             bool spawned = data.PlayerOnPitRoad && !_selfEnteredFromTrack;
@@ -226,15 +249,14 @@ namespace RelativePlus.Telemetry
         }
 
         /// <summary>The leave-now rejoin while service is still running, plus each car's ribbon gap and time to the exit.</summary>
-        private void LeaveNowAndRibbon(IrSdk sdk, PitMapData data, EstCurve curve, float laneLoss, float transit,
-                                       float toExit, int playerIdx, double sessionTime)
+        private void LeaveNowAndRibbon(IrSdk sdk, PitMapData data, EstCurve curve, float selfPct,
+                                       double sessionTime, float exitLoss)
         {
             if (!data.Prediction.Valid) return;
             bool inStall = sdk.GetBool("PlayerCarInPitStall");
             if (data.PlayerOnPitRoad && _selfEnteredFromTrack && inStall)
             {
-                float now = RejoinPredictor.TimeLost(true, laneLoss, transit, data.ServiceTime,
-                    _lane.LaneElapsed(playerIdx, sessionTime), _lane.StallElapsed(playerIdx), true, toExit);
+                float now = BoxLost(curve, selfPct, 0f, sessionTime, exitLoss);
                 // Under half a second apart the two rings sit on top of each other, so only one is shown.
                 if (data.TimeLost - now >= 0.5f)
                 {
@@ -253,6 +275,33 @@ namespace RelativePlus.Telemetry
                 c.RejoinGap = (float)RejoinPredictor.RoadGap(curve, selfT, c.Pct, data.TimeLost);
                 if (data.ExitPct >= 0f) c.ToExit = curve.Between(c.Pct, data.ExitPct);
             }
+        }
+
+        private float PitLimit { get { return _pitLimit > 1f ? _pitLimit : 60f / 3.6f; } }
+
+        private float ExitLoss
+        {
+            get { float l = _lane.ExitLoss; return float.IsNaN(l) ? DefaultExitLoss : l; }
+        }
+
+        /// <summary>Metres from one lap fraction forward to the learned exit line, or -1 when either is unknown.</summary>
+        private float DistanceToLine(float fromPct, float linePct)
+        {
+            if (_trackMetres <= 0f || fromPct < 0f || linePct < 0f) return -1f;
+            return EstCurve.Wrap01(linePct - fromPct) * _trackMetres;
+        }
+
+        /// <summary>Time lost leaving from the box, or rolling out of it, with this much stop still to serve.</summary>
+        private float BoxLost(EstCurve curve, float selfPct, float serviceLeft, double now, float exitLoss)
+        {
+            float line = _lane.ExitPct;
+            float launch = _lane.Launch > 0f ? _lane.Launch : DefaultLaunch;
+            float from = _hasStill ? _stillPct : selfPct;
+            float d = DistanceToLine(from, line);
+            if (d < 0f) return serviceLeft + launch + exitLoss;   // no exit line yet: launch plus exit loss
+            float drive = RejoinPredictor.DriveTime(d, PitLimit, launch);
+            double since = _hasStill ? now - _stillTime : 0;
+            return RejoinPredictor.FromStall(serviceLeft, drive, since, curve.Between(selfPct, line), exitLoss);
         }
 
         private EstCurve Curve(DriverEntry drv)

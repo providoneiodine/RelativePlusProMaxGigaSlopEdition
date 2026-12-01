@@ -48,20 +48,22 @@ internal static class PitPrediction
         Check.Equal("nothing learned at first", m.IsLearned, false);
 
         // Garage spawn: NotInWorld straight into the stall, then drives out.
-        m.Update(5, false, false, -1, -1f, 0);
-        m.Update(5, false, true, 1, 0.1f, 1);
-        m.Update(5, false, true, 1, 0.1f, 30);
-        m.Update(5, false, false, 3, 0.15f, 40);
+        m.Update(5, false, false, -1, -1f, -1f * Lap, Lap, 0);
+        m.Update(5, false, true, 1, 0.1f, 0.1f * Lap, Lap, 1);
+        m.Update(5, false, true, 1, 0.1f, 0.1f * Lap, Lap, 30);
+        m.Update(5, false, true, 2, 0.04f, 0.04f * Lap, Lap, 39.9);
+        m.Update(5, false, false, 3, 0.05f, 0.05f * Lap, Lap, 40);
         Check.Equal("garage spawn is not a stop", m.IsLearned, false);
+        Check.Near("but it teaches the exit line", m.ExitPct, 0.05, 1e-4);
 
         // Real stop: enters at 0.95, 10s stopped, exits at 0.05 after 40s.
         double t = 100;
-        m.Update(7, false, false, 3, 0.94f, t);
-        m.Update(7, false, true, 2, 0.95f, t += 0.1);
-        for (int i = 0; i < 100; i++) m.Update(7, false, true, 3, 0.97f, t += 0.1);
-        for (int i = 0; i < 100; i++) m.Update(7, false, true, 1, 0.99f, t += 0.1);
-        for (int i = 0; i < 199; i++) m.Update(7, false, true, 3, 0.02f, t += 0.1);
-        m.Update(7, false, false, 3, 0.05f, t += 0.1);
+        m.Update(7, false, false, 3, 0.94f, 0.94f * Lap, Lap, t);
+        m.Update(7, false, true, 2, 0.95f, 0.95f * Lap, Lap, t += 0.1);
+        for (int i = 0; i < 100; i++) m.Update(7, false, true, 3, 0.97f, 0.97f * Lap, Lap, t += 0.1);
+        for (int i = 0; i < 100; i++) m.Update(7, false, true, 1, 0.99f, 0.99f * Lap, Lap, t += 0.1);
+        for (int i = 0; i < 199; i++) m.Update(7, false, true, 3, 0.02f, 0.02f * Lap, Lap, t += 0.1);
+        m.Update(7, false, false, 3, 0.05f, 0.05f * Lap, Lap, t += 0.1);
         Check.Equal("real stop is learned", m.IsLearned, true);
         Check.Near("transit excludes the stop", m.LaneTransit, 30, 0.2);
         Check.Near("entry learned", m.EntryPct, 0.95, 1e-4);
@@ -71,11 +73,41 @@ internal static class PitPrediction
         Check.Near("lane loss is transit less racing", m.LaneLoss(curve, 25), 30 - 10, 0.2);
 
         // Leaving the world mid-stop (tow, disconnect) is discarded.
-        m.Update(8, false, false, 3, 0.94f, 200);
-        m.Update(8, false, true, 2, 0.95f, 200.1);
-        m.Update(8, false, true, -1, -1f, 200.2);
-        m.Update(8, false, false, -1, -1f, 200.3);
+        m.Update(8, false, false, 3, 0.94f, 0.94f * Lap, Lap, 200);
+        m.Update(8, false, true, 2, 0.95f, 0.95f * Lap, Lap, 200.1);
+        m.Update(8, false, true, -1, -1f, -1f * Lap, Lap, 200.2);
+        m.Update(8, false, false, -1, -1f, -1f * Lap, Lap, 200.3);
         Check.Equal("vanished car adds no sample", m.SampleCount, 1);
+
+        // Exit loss: a car leaves the line at 0.05, runs 3 s on the exit road covering 1 s of
+        // race time, then merges and keeps race pace. It should read 2 s lost.
+        var x = new PitLossModel(path);
+        x.SetTrack("3_exit");
+        Check.True("exit loss unknown at first", float.IsNaN(x.ExitLoss), "");
+        double tx = 0;
+        x.Update(4, true, true, 1, 0.04f, 4f, Lap, tx);
+        x.Update(4, true, true, 2, 0.045f, 4.5f, Lap, tx += 0.1);
+        x.Update(4, true, false, 2, 0.05f, 5f, Lap, tx += 0.1);
+        for (int i = 1; i <= 30; i++) x.Update(4, true, false, 2, 0.05f + i * 0.01f / 30, 5f + i / 30f, Lap, tx += 0.1);
+        float p = 0.06f;
+        for (int i = 0; i < 200; i++) { p += 0.001f; x.Update(4, true, false, 3, p, p * Lap, Lap, tx += 0.1); }
+        Check.Near("exit loss read after merging", x.ExitLoss, 2, 0.15);
+
+        // A car that parks on the exit road to wait for a gap gives no sample.
+        tx = 500;
+        x.Update(6, false, true, 2, 0.045f, 4.5f, Lap, tx);
+        x.Update(6, false, false, 2, 0.05f, 5f, Lap, tx += 0.1);
+        for (int i = 0; i < 40; i++) x.Update(6, false, false, 2, 0.051f, 5.1f, Lap, tx += 0.1);
+        p = 0.051f;
+        for (int i = 0; i < 200; i++) { p += 0.001f; x.Update(6, false, false, 3, p, p * Lap, Lap, tx += 0.1); }
+        x.AddLaunch(1.1f);
+        x.AddLaunch(9f);
+        Check.Near("parked car ignored, own exit still wins", x.ExitLoss, 2, 0.15);
+        Check.Near("launch learned, silly one dropped", x.Launch, 1.1, 1e-4);
+        var x2 = new PitLossModel(path);
+        x2.SetTrack("3_exit");
+        Check.Near("exit loss persists", x2.ExitLoss, 2, 0.15);
+        Check.Near("launch persists", x2.Launch, 1.1, 1e-4);
 
         var again = new PitLossModel(path);
         again.SetTrack("1_test");
@@ -149,14 +181,21 @@ internal static class PitPrediction
         Check.Near("ring wraps across the line", wrap.RingPct, 0.80, 1e-3);
         Check.Equal("alone on track is P1", wrap.ClassPosition, 1);
 
-        Check.Near("on track: loss plus service",
-                   RejoinPredictor.TimeLost(false, 20, 30, 15, -1, -1, false, 0), 35, 1e-4);
+        Check.Near("on track: loss, service and exit loss",
+                   RejoinPredictor.TimeLost(false, 20, 30, 15, -1, -1, 0, 2), 37, 1e-4);
         Check.Near("at entry: same as on track",
-                   RejoinPredictor.TimeLost(true, 20, 30, 15, 0, 0, false, 10), 35, 1e-4);
+                   RejoinPredictor.TimeLost(true, 20, 30, 15, 0, 0, 10, 2), 37, 1e-4);
         Check.Near("mid stop: what is left",
-                   RejoinPredictor.TimeLost(true, 20, 30, 15, 20, 5, false, 3), 15 + 10 - 3, 1e-4);
-        Check.Near("after the stop: lane only",
-                   RejoinPredictor.TimeLost(true, 20, 30, 15, 40, 12, true, 1), 2 - 1, 1e-4);
+                   RejoinPredictor.TimeLost(true, 20, 30, 15, 20, 5, 3, 2), 15 + 10 - 3 + 2, 1e-4);
+
+        Check.Near("drive time: launch plus distance at the limit",
+                   RejoinPredictor.DriveTime(100, 20, 1.2f), 6.2, 1e-4);
+        Check.Near("from the box: drive less track time, plus exit loss",
+                   RejoinPredictor.FromStall(0, 6.2f, 0, 4, 2), 4.2, 1e-4);
+        Check.Near("from the box with service left",
+                   RejoinPredictor.FromStall(10, 6.2f, 0, 4, 2), 14.2, 1e-4);
+        Check.Near("rolling out: drive already done drops off",
+                   RejoinPredictor.FromStall(0, 6.2f, 3, 2, 2), 3.2 + 2 - 2, 1e-4);
     }
 
     private static void OutlineCloses()
